@@ -12,6 +12,9 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind") ?? "part";
   const id = url.searchParams.get("id");
+  if (kind !== "part" && kind !== "material") {
+    return Response.json({ error: "kind must be part or material" }, { status: 400 });
+  }
   try {
     await ensureSchema();
     const repoRows = await db.select({ name: repos.name, score: repos.score }).from(repos);
@@ -43,7 +46,7 @@ export async function GET(req: Request) {
       if (!cur || (score.get(r.repo) ?? 0) > (score.get(cur.repo) ?? 0)) best.set(r.itemId, r);
     }
     return Response.json({ items: [...best.values()].sort((a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name)) });
-  } catch (e) {
-    return Response.json({ items: [], error: String(e) });
+  } catch {
+    return Response.json({ error: "catalog storage unavailable" }, { status: 503 });
   }
 }
