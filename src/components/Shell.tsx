@@ -261,6 +261,10 @@ function Palette({
     list.push({ id: "save", label: "Сохранить рабочее пространство…", run: () => saveWorkspace() });
     saved.forEach((n) => list.push({ id: "l" + n, label: `Загрузить: ${n}`, run: () => loadWorkspace(n) }));
     [128, 256, 512].forEach((r) => list.push({ id: "r" + r, label: `Разрешение текстур: ${r}`, run: () => st.setRes(r) }));
+    list.push({ id: "v3scene", label: "3D: общий вид (не следовать за выбором)", hint: "режим", run: () => (st.setViewPinned(null), st.setViewMode("scene")) });
+    list.push({ id: "v3sel", label: "3D: следовать за выбором узла", hint: "режим", run: () => (st.setViewPinned(null), st.setViewMode("selection")) });
+    list.push({ id: "v3pin", label: "3D: закрепить выбранный узел", hint: "⚲", run: () => st.setViewPinned(st.selected) });
+    list.push({ id: "v3unpin", label: "3D: снять закрепление", hint: "⚲", run: () => st.setViewPinned(null) });
     list.push({ id: "undo", label: "Отменить изменение графа", hint: "Ctrl+Z", run: () => st.undo() });
     list.push({ id: "redo", label: "Повторить изменение графа", hint: "Ctrl+Shift+Z", run: () => st.redo() });
     list.push({ id: "copy", label: "Копировать выбранный узел", hint: "Ctrl+C", run: () => st.copyNode() });

@@ -89,6 +89,32 @@ check("нет горизонтального скролла", shell.width <= 160
 const home = await shot("01-lab");
 check("скриншот лаборатории не пустой", statSync(home).size > 20_000, "png < 20 КБ");
 
+// --- 3D: «общий вид» не переключается на выделенный узел, режим «выбор» — переключается
+const info3d = async () => (await page.locator('[data-info="3d"]').first().textContent()) ?? "";
+const trianglesIn = (text) => Number((/·\s*([\d\s\u00a0]+)\s*△/.exec(text)?.[1] ?? "0").replace(/\D/g, ""));
+const sceneTriangles = trianglesIn(await info3d());
+check("3D показывает общий вид сцены", sceneTriangles > 10_000, `${sceneTriangles} △`);
+
+const noiseNode = page.locator('[data-node="n1"]').first();
+if ((await noiseNode.count()) > 0) {
+  const bb = await noiseNode.boundingBox();
+  if (bb) await page.mouse.click(bb.x + 40, bb.y + 10);
+  await page.waitForTimeout(800);
+  const afterSelect = trianglesIn(await info3d());
+  check("в режиме «общий» выделение узла не меняет 3D", afterSelect === sceneTriangles, `${sceneTriangles} → ${afterSelect}`);
+
+  await page.getByRole("button", { name: "выбор", exact: true }).click();
+  await page.waitForTimeout(900);
+  const inSelection = trianglesIn(await info3d());
+  check("режим «выбор» показывает выделенный узел", inSelection < sceneTriangles, `${inSelection} △`);
+
+  await page.getByRole("button", { name: "общий", exact: true }).click();
+  await page.waitForTimeout(900);
+  check("возврат к общему виду", trianglesIn(await info3d()) === sceneTriangles, `${trianglesIn(await info3d())} △`);
+} else {
+  check("узлы 3D доступны", false, "нет [data-node]");
+}
+
 // --- история изменений: добавить узел из палитры и отменить
 const nodeCount = async () => {
   const text = await page.locator("main").innerText();

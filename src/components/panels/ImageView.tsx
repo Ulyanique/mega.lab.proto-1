@@ -20,7 +20,7 @@ export default function ImageView(_props: { panelId?: string }) {
   const [channel, setChannel] = useState<(typeof CHANNELS)[number]>("albedo");
   const [gray, setGray] = useState(false);
   const cv = useRef<HTMLCanvasElement>(null);
-  const id = previewId(graph, selected, pinned);
+  const id = previewId(graph, selected, { pinned });
   const entry = id ? results.get(id) : undefined;
   const node = graph.nodes.find((n) => n.id === id);
   const out = node ? NODE_MAP[node.type]?.out : undefined;

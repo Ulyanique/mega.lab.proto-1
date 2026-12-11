@@ -18,6 +18,10 @@ const LS_META = "megalab.meta.v1";
 
 interface State {
   hydrated: boolean;
+  /** 3D: «общий вид» (scene) или «следовать за выбором» (selection). */
+  viewMode: "scene" | "selection";
+  /** 3D: явно закреплённый узел (перебивает режим). */
+  viewPinned: string | null;
   layout: Layout;
   maximized: string | null;
   focusGroup: string | null;
@@ -33,6 +37,8 @@ interface State {
   histRev: number;
 
   hydrate: () => void;
+  setViewMode: (mode: "scene" | "selection") => void;
+  setViewPinned: (id: string | null) => void;
   setLayout: (l: Layout, name?: string) => void;
   preset: (name: string) => void;
   addPanel: (kind: PanelKind) => void;
@@ -100,6 +106,8 @@ function pushHistory(prev: Graph, coalesceKey?: string) {
 
 export const useLab = create<State>((set, get) => ({
   hydrated: false,
+  viewMode: "scene",
+  viewPinned: null,
   layout: PRESETS["Лаборатория"](),
   maximized: null,
   focusGroup: null,
@@ -117,12 +125,16 @@ export const useLab = create<State>((set, get) => ({
     try {
       const l = JSON.parse(localStorage.getItem(LS_LAYOUT) ?? "null");
       const g = JSON.parse(localStorage.getItem(LS_GRAPH) ?? "null") as Graph | null;
-      const m = JSON.parse(localStorage.getItem(LS_META) ?? "null") as { workspace?: string; res?: number } | null;
+      const m = JSON.parse(localStorage.getItem(LS_META) ?? "null") as
+        | { workspace?: string; res?: number; viewMode?: "scene" | "selection"; viewPinned?: string | null }
+        | null;
       set({
         layout: validLayout(l) ? l : get().layout,
         graph: g && g.schema === "lab.graph/1" && Array.isArray(g.nodes) ? g : get().graph,
         workspace: m?.workspace ?? get().workspace,
         res: m?.res ?? get().res,
+        viewMode: m?.viewMode === "selection" ? "selection" : m?.viewMode === "scene" ? "scene" : get().viewMode,
+        viewPinned: m?.viewPinned ?? get().viewPinned,
         hydrated: true,
       });
     } catch {
@@ -132,6 +144,8 @@ export const useLab = create<State>((set, get) => ({
   },
 
   setLayout: (layout, name) => set({ layout, workspace: name ?? get().workspace, maximized: null }),
+  setViewMode: (viewMode) => set({ viewMode }),
+  setViewPinned: (viewPinned) => set({ viewPinned }),
   preset: (name) => {
     const f = PRESETS[name];
     if (f) set({ layout: f(), workspace: name, maximized: null });
@@ -297,13 +311,21 @@ if (typeof window !== "undefined") {
   let saveT: ReturnType<typeof setTimeout> | null = null;
   useLab.subscribe((s, prev) => {
     if (!s.hydrated) return;
-    if (s.layout === prev.layout && s.graph === prev.graph && s.workspace === prev.workspace && s.res === prev.res) return;
+    if (
+      s.layout === prev.layout &&
+      s.graph === prev.graph &&
+      s.workspace === prev.workspace &&
+      s.res === prev.res &&
+      s.viewMode === prev.viewMode &&
+      s.viewPinned === prev.viewPinned
+    )
+      return;
     if (saveT) clearTimeout(saveT);
     saveT = setTimeout(() => {
       try {
         localStorage.setItem(LS_LAYOUT, JSON.stringify(s.layout));
         localStorage.setItem(LS_GRAPH, JSON.stringify(s.graph));
-        localStorage.setItem(LS_META, JSON.stringify({ workspace: s.workspace, res: s.res }));
+        localStorage.setItem(LS_META, JSON.stringify({ workspace: s.workspace, res: s.res, viewMode: s.viewMode, viewPinned: s.viewPinned }));
       } catch {
         /* квота */
       }
