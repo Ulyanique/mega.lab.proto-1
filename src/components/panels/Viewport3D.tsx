@@ -8,7 +8,6 @@ import { results, useLab } from "@/lab/store";
 import { previewId } from "@/lab/target";
 import { NODE_MAP } from "@/lab/nodes";
 import { exportGLTF, exportValue, supportsExport } from "@/lib/export-actions";
-import { outputNodeId } from "@/lab/target";
 
 interface Ctx {
   renderer: THREE.WebGLRenderer;
@@ -36,9 +35,10 @@ export default function Viewport3D(_props: { panelId?: string }) {
   const [spin, setSpin] = useState(false);
   const [info, setInfo] = useState("");
   const id = previewId(graph, selected, { mode: viewMode, pinned });
-  // в режиме «общий вид» показываем, какой узел выбран, и даём открыть его одним кликом
-  const sceneId = outputNodeId(graph);
-  const selectedLabel = selected && selected !== id ? NODE_MAP[graph.nodes.find((n) => n.id === selected)?.type ?? ""]?.label : null;
+  const labelOf = (nodeId: string | null) =>
+    nodeId ? (NODE_MAP[graph.nodes.find((n) => n.id === nodeId)?.type ?? ""]?.label ?? "узел") : null;
+  const selectedLabel = selected && selected !== id ? labelOf(selected) : null;
+  const pinnedLabel = labelOf(pinned);
 
   useEffect(() => {
     const el = host.current!;
@@ -188,33 +188,60 @@ export default function Viewport3D(_props: { panelId?: string }) {
   return (
     <div className="absolute inset-0">
       <div ref={host} className="absolute inset-0" />
-      <div className="absolute left-2 top-2 flex items-center gap-1">
-        <span data-info="3d" className="dim" style={{ pointerEvents: "none" }}>{info || "нет данных для 3D"}</span>
-        {pinned && (
-          <span className="chip acc" title="Закреплённый узел">
-            {NODE_MAP[graph.nodes.find((n) => n.id === pinned)?.type ?? ""]?.label ?? "узел"} ×
-            <span
-              className="dim hover:text-white"
-              style={{ cursor: "pointer", marginLeft: 4 }}
-              onClick={() => useLab.getState().setViewPinned(null)}
-              title="Снять закрепление"
+      <div className="absolute left-2 top-2 flex flex-col items-start gap-1" style={{ maxWidth: "calc(100% - 260px)" }}>
+        <div className="overlay flex items-center gap-2">
+          <span className="lbl">вид</span>
+          <span className="seg">
+            <button
+              className={!pinned && viewMode === "scene" ? "on" : ""}
+              aria-label="3D: сцена"
+              onClick={() => {
+                useLab.getState().setViewPinned(null);
+                useLab.getState().setViewMode("scene");
+              }}
+              title="Итог графа: выделение узлов на 3D не влияет"
             >
-              ×
-            </span>
+              сцена
+            </button>
+            <button
+              className={!pinned && viewMode === "selection" ? "on" : ""}
+              aria-label="3D: узел"
+              onClick={() => {
+                useLab.getState().setViewPinned(null);
+                useLab.getState().setViewMode("selection");
+              }}
+              title="Следовать за выделением: выбранный узел, без выделения — сцена"
+            >
+              узел
+            </button>
           </span>
-        )}
-        {!pinned && viewMode === "scene" && selectedLabel && (
-          <button
-            className="ghost"
-            onClick={() => useLab.getState().setViewPinned(selected)}
-            title={`Показать в 3D: ${selectedLabel} (не теряя общий вид)`}
-          >
-            → {selectedLabel}
-          </button>
-        )}
-        {!pinned && viewMode === "scene" && sceneId && id !== sceneId && (
-          <span className="dimmer">общий вид сцены</span>
-        )}
+          <span className="dimmer">
+            {pinned
+              ? "закреплено ⚲"
+              : viewMode === "scene"
+                ? "итог графа"
+                : selectedLabel
+                  ? "за выделением"
+                  : "нет выделения — сцена"}
+          </span>
+        </div>
+        <div className="overlay flex items-center gap-1">
+          <span data-info="3d" className="dim">{info || "нет данных для 3D"}</span>
+          {pinned && (
+            <button className="chip acc" onClick={() => useLab.getState().setViewPinned(null)} title="Снять закрепление">
+              {pinnedLabel} ×
+            </button>
+          )}
+          {!pinned && viewMode === "scene" && selectedLabel && (
+            <button
+              className="chip"
+              onClick={() => useLab.getState().setViewPinned(selected)}
+              title={`Показать в 3D: ${selectedLabel} (общий вид останется на переключателе «сцена»)`}
+            >
+              показать: {selectedLabel}
+            </button>
+          )}
+        </div>
       </div>
       <div className="absolute right-2 top-2 flex items-center gap-1">
         <button className="ghost" disabled={!exportable} onClick={() => doExport("stl")} title="Экспорт детали в STL (3D-печать, CAD)">
@@ -234,27 +261,6 @@ export default function Viewport3D(_props: { panelId?: string }) {
         </button>
         <button className={`ghost ${spin ? "on" : ""}`} onClick={() => setSpin(!spin)} title="Вращение">
           spin
-        </button>
-        <span style={{ width: 1, height: 14, background: "var(--line2)", margin: "0 2px" }} />
-        <button
-          className={`ghost ${viewMode === "scene" && !pinned ? "on" : ""}`}
-          onClick={() => {
-            useLab.getState().setViewPinned(null);
-            useLab.getState().setViewMode("scene");
-          }}
-          title="Общий вид: итоговая сцена графа. Выделение узлов не переключает 3D"
-        >
-          общий
-        </button>
-        <button
-          className={`ghost ${viewMode === "selection" && !pinned ? "on" : ""}`}
-          onClick={() => {
-            useLab.getState().setViewPinned(null);
-            useLab.getState().setViewMode("selection");
-          }}
-          title="Следовать за выбором: выбранный узел, иначе итоговая сцена"
-        >
-          выбор
         </button>
         <button
           className={`ghost ${pinned ? "on" : ""}`}

@@ -89,11 +89,11 @@ check("нет горизонтального скролла", shell.width <= 160
 const home = await shot("01-lab");
 check("скриншот лаборатории не пустой", statSync(home).size > 20_000, "png < 20 КБ");
 
-// --- 3D: «общий вид» не переключается на выделенный узел, режим «выбор» — переключается
+// --- 3D: режим «сцена» не переключается на выделенный узел, «узел» — переключается, двойной клик закрепляет
 const info3d = async () => (await page.locator('[data-info="3d"]').first().textContent()) ?? "";
 const trianglesIn = (text) => Number((/·\s*([\d\s\u00a0]+)\s*△/.exec(text)?.[1] ?? "0").replace(/\D/g, ""));
 const sceneTriangles = trianglesIn(await info3d());
-check("3D показывает общий вид сцены", sceneTriangles > 10_000, `${sceneTriangles} △`);
+check("3D по умолчанию показывает итог графа", sceneTriangles > 10_000, `${sceneTriangles} △`);
 
 const noiseNode = page.locator('[data-node="n1"]').first();
 if ((await noiseNode.count()) > 0) {
@@ -101,16 +101,24 @@ if ((await noiseNode.count()) > 0) {
   if (bb) await page.mouse.click(bb.x + 40, bb.y + 10);
   await page.waitForTimeout(800);
   const afterSelect = trianglesIn(await info3d());
-  check("в режиме «общий» выделение узла не меняет 3D", afterSelect === sceneTriangles, `${sceneTriangles} → ${afterSelect}`);
+  check("в режиме «сцена» выделение узла не меняет 3D", afterSelect === sceneTriangles, `${sceneTriangles} → ${afterSelect}`);
 
-  await page.getByRole("button", { name: "выбор", exact: true }).click();
+  await page.getByRole("button", { name: "3D: узел", exact: true }).click();
   await page.waitForTimeout(900);
   const inSelection = trianglesIn(await info3d());
-  check("режим «выбор» показывает выделенный узел", inSelection < sceneTriangles, `${inSelection} △`);
+  check("режим «узел» показывает выделенный узел", inSelection < sceneTriangles, `${inSelection} △`);
 
-  await page.getByRole("button", { name: "общий", exact: true }).click();
+  await page.getByRole("button", { name: "3D: сцена", exact: true }).click();
   await page.waitForTimeout(900);
-  check("возврат к общему виду", trianglesIn(await info3d()) === sceneTriangles, `${trianglesIn(await info3d())} △`);
+  check("возврат к виду сцены", trianglesIn(await info3d()) === sceneTriangles, `${trianglesIn(await info3d())} △`);
+
+  await page.mouse.dblclick(bb.x + 40, bb.y + 10);
+  await page.waitForTimeout(900);
+  const pinnedTriangles = trianglesIn(await info3d());
+  check("двойной клик по узлу закрепляет его в 3D", pinnedTriangles > 0 && pinnedTriangles < sceneTriangles, `${pinnedTriangles} △`);
+  await page.mouse.dblclick(bb.x + 40, bb.y + 10);
+  await page.waitForTimeout(900);
+  check("повторный двойной клик возвращает сцену", trianglesIn(await info3d()) === sceneTriangles, `${trianglesIn(await info3d())} △`);
 } else {
   check("узлы 3D доступны", false, "нет [data-node]");
 }

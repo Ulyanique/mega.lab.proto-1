@@ -221,7 +221,20 @@ export default function NodeEditor() {
           if (!d) return null;
           const r = results.get(n.id);
           return (
-            <div key={n.id} data-node={n.id} className={`gnode ${selected === n.id ? "sel" : ""} ${r?.error && !/загрузка/.test(r.error) ? "err" : ""}`} style={{ left: n.x, top: n.y, width: W }}>
+            <div
+              key={n.id}
+              data-node={n.id}
+              className={`gnode ${selected === n.id ? "sel" : ""} ${r?.error && !/загрузка/.test(r.error) ? "err" : ""}`}
+              style={{ left: n.x, top: n.y, width: W }}
+              onDoubleClick={(e) => {
+                if ((e.target as HTMLElement).closest("input,select,button,[data-port],[data-out]")) return;
+                const st = useLab.getState();
+                const next = st.viewPinned === n.id ? null : n.id;
+                st.setViewPinned(next);
+                st.say(next ? `3D: показан узел «${d.label}»` : "3D: снято закрепление");
+              }}
+              title="двойной клик — показать узел в 3D (⚲), повторно — снять"
+            >
               <div className="flex items-center gap-2 px-2 cursor-grab" style={{ height: HEAD, borderBottom: "1px solid var(--line)", position: "relative" }} onPointerDown={(e) => dragNode(e, n.id)}>
                 <span style={{ width: 6, height: 6, background: PORT_COLORS[d.out], borderRadius: 1 }} />
                 <span className="truncate flex-1">{d.label}</span>
@@ -262,11 +275,14 @@ export default function NodeEditor() {
 
       {menu && <AddMenu menu={menu} onClose={() => setMenu(null)} conn={null} />}
 
-      <div className="absolute left-2 bottom-2 flex items-center gap-2 dim" style={{ pointerEvents: "none" }}>
-        <span>
+      <div
+        className="absolute left-2 bottom-2 flex items-center gap-2 dim"
+        style={{ pointerEvents: "none", maxWidth: "calc(100% - 250px)", overflow: "hidden" }}
+      >
+        <span className="whitespace-nowrap">
           {graph.nodes.length} узлов · {graph.edges.length} связей · {Math.round(view.k * 100)}%
         </span>
-        <span className="dimmer">Ctrl+Z — отменить · Ctrl+C/V — копировать/вставить узел</span>
+        <span className="dimmer truncate min-w-0">двойной клик — в 3D · Ctrl+Z — отменить · Ctrl+C/V — копия узла</span>
       </div>
       <div className="absolute right-2 bottom-2 flex items-center gap-1">
         <button className="ghost" disabled={!useLab.getState().canUndo()} onClick={() => useLab.getState().undo()} title="Отменить (Ctrl+Z)">
