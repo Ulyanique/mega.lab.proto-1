@@ -82,6 +82,8 @@ npm run test:visual    # headless Chromium: скриншоты в .artifacts/vis
 npm run seed:catalog   # пересобрать офлайн-снимок каталога (src/lib/registry/seed.json)
 ```
 
+В `package.json` закреплён override `esbuild` для устаревшего loader-пути Drizzle Kit: он должен оставаться не ниже `0.25.12` (исправление GHSA-67mh-4wv8-2f99), пока upstream не уберёт уязвимую ветку.
+
 Правила разработки для людей и агентов — [AGENTS.md](./AGENTS.md): модульность, CI, визуальные тесты, работа с данными.
 
 Офлайн-режим (`LAB_GITHUB_OFFLINE=1`) вообще не ходит в сеть: реестр берётся из `snapshot.json`,
