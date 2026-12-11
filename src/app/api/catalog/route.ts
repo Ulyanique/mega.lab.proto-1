@@ -1,0 +1,48 @@
+import { db } from "@/db";
+import { catalogItems, repos } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/catalog?kind=part|material            — список (без тел)
+ * GET /api/catalog?kind=material&id=metal_copper — тело образца (от лучшего поставщика)
+ */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const kind = url.searchParams.get("kind") ?? "part";
+  const id = url.searchParams.get("id");
+  try {
+    const repoRows = await db.select({ name: repos.name, score: repos.score }).from(repos);
+    const score = new Map(repoRows.map((r) => [r.name, r.score]));
+    if (id) {
+      const rows = await db
+        .select()
+        .from(catalogItems)
+        .where(and(eq(catalogItems.kind, kind), eq(catalogItems.itemId, id)));
+      rows.sort((a, b) => (score.get(b.repo) ?? 0) - (score.get(a.repo) ?? 0));
+      if (!rows[0]) return Response.json({ error: "not found" }, { status: 404 });
+      return Response.json(rows[0]);
+    }
+    const rows = await db
+      .select({
+        key: catalogItems.key,
+        repo: catalogItems.repo,
+        itemId: catalogItems.itemId,
+        name: catalogItems.name,
+        category: catalogItems.category,
+        meta: catalogItems.meta,
+      })
+      .from(catalogItems)
+      .where(eq(catalogItems.kind, kind));
+    // один itemId — один образец, от лучшего поставщика
+    const best = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const cur = best.get(r.itemId);
+      if (!cur || (score.get(r.repo) ?? 0) > (score.get(cur.repo) ?? 0)) best.set(r.itemId, r);
+    }
+    return Response.json({ items: [...best.values()].sort((a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name)) });
+  } catch (e) {
+    return Response.json({ items: [], error: String(e) });
+  }
+}
