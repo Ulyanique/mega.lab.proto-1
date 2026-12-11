@@ -264,7 +264,8 @@ export function nativeFamilyFor(id: string): { family: number; exact: boolean } 
   if (/iso7089|iso7090|iso7093|din125/.test(s)) return { family: 3, exact: /7089/.test(s) };
   if (/iso4762|din912/.test(s)) return { family: 4, exact: true };
   if (/iso7380|iso10642|din7991|iso7040/.test(s)) return { family: /7040/.test(s) ? 2 : 4, exact: false };
-  if (/iso15|dgbb|brg_6000|bearing_dgbb/.test(s) && !/cage|ring|seal|shield|inner|outer|nu/.test(s)) return { family: 5, exact: true };
+  const bearingSubpart = /(?:^|[_./-])(?:cage|ring|seal|shield|inner|outer|nu)(?:$|[_./-])/.test(s);
+  if (/iso15|dgbb|brg_6000|bearing_dgbb/.test(s) && !bearingSubpart) return { family: 5, exact: true };
   if (/gear|iso53|iso54/.test(s)) return { family: 6, exact: true };
   if (/spring/.test(s)) return { family: 7, exact: true };
   if (/oring|o_ring/.test(s)) return { family: 8, exact: true };
