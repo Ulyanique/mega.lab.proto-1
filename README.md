@@ -45,6 +45,7 @@ npm run build && npm start
 | `GITHUB_WEBHOOK_SECRET` | Проверка `X-Hub-Signature-256` для `POST /api/webhooks/github`. |
 | `LAB_SYNC_INTERVAL_MIN` | Интервал автосинхронизации реестра (по умолчанию 30, `0` — вручную). |
 | `LAB_SYNC_ON_BOOT` | `0` — не синхронизировать при старте (CI, демо без сети). |
+| `LAB_GITHUB_OFFLINE` | `1` — не обращаться к GitHub: реестр из снимка, каталог из `seed.json`. |
 | `LAB_GITHUB_OWNER` | Владелец репозиториев (по умолчанию `Ulyanique`). |
 
 ## API
@@ -58,9 +59,16 @@ npm run build && npm start
 
 ## Разработка
 ```bash
-npm run check      # typecheck + eslint
-npm run build      # production-сборка
+npm run check          # typecheck + eslint
+npm run build          # production-сборка
+npm run test:visual    # headless Chromium: скриншоты в .artifacts/visual (сервер должен быть запущен)
+npm run seed:catalog   # пересобрать офлайн-снимок каталога (src/lib/registry/seed.json)
 ```
+
+Правила разработки для людей и агентов — [AGENTS.md](./AGENTS.md): модульность, CI, визуальные тесты, работа с данными.
+
+Офлайн-режим (`LAB_GITHUB_OFFLINE=1`) вообще не ходит в сеть: реестр берётся из `snapshot.json`,
+каталог деталей и материалов — из `seed.json`, поэтому лаборатория открывается сразу после `npm ci && npm run dev`.
 Реестр сравнивает содержимое контрактных файлов между синками (`repos.content_hash`, `repos.last_diff`)
 и пишет в ленту событие `changed` — видно, *что именно* изменилось, а не только `pushed_at`.
 
@@ -68,7 +76,11 @@ npm run build      # production-сборка
 `raw.githubusercontent.com` может быть недоступен (корпоративный фильтр) — реестр автоматически читает контент через
 GitHub Contents API. Для перехватывающего TLS-прокси задайте `NODE_EXTRA_CA_CERTS=/path/to/ca.crt`.
 
-CI (typecheck · lint · build · smoke на встроенной PGlite) лежит в [docs/ci.yml](./docs/ci.yml) —
-скопируйте в `.github/workflows/ci.yml`, если у токена есть право `workflows`.
+CI (typecheck · lint · build · API- и визуальный smoke на встроенной PGlite) лежит в
+[.github/workflows-updates/ci.yml](./.github/workflows-updates/ci.yml). Файл намеренно не в `.github/workflows`:
+у токена агента нет права `workflows`, перенос — вручную:
+```bash
+mkdir -p .github/workflows && cp .github/workflows-updates/ci.yml .github/workflows/ci.yml
+```
 
 Планы и нереализованное — в [ROADMAP.md](./ROADMAP.md).

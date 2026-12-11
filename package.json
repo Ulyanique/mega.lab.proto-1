@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run lint",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "test:visual": "node scripts/visual-check.mjs",
+    "seed:catalog": "node scripts/fetch-catalog.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",
@@ -24,6 +26,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@sparticuz/chromium": "^131.0.1",
     "@tailwindcss/postcss": "4.1.17",
     "@types/node": "22.19.15",
     "@types/pg": "8.18.0",
@@ -32,6 +35,7 @@
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
+    "playwright-core": "^1.66.0",
     "postcss": "8.5.23",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3"

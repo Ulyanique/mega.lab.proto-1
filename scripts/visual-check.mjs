@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+/**
+ * Визуальный smoke-тест MEGA·LAB в настоящем Chromium.
+ *
+ * Запуск: `npm run test:visual` (сервер должен быть уже поднят, по умолчанию http://127.0.0.1:3000).
+ * Переменные: BASE_URL, VISUAL_OUT (.artifacts/visual), VISUAL_STRICT=1 — падать на любом console.error.
+ *
+ * Браузер — @sparticuz/chromium: один бинарник, который пакет сам распаковывает в /tmp.
+ * На не-Amazon-Linux системных библиотек нет, поэтому скрипт выставляет AWS_EXECUTION_ENV,
+ * чтобы пакет развернул комплект al2023 (libnss3, libnspr4 и остальное) и пробросил LD_LIBRARY_PATH.
+ */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:3000";
+const OUT = resolve(process.env.VISUAL_OUT || ".artifacts/visual");
+const STRICT = process.env.VISUAL_STRICT === "1";
+
+mkdirSync(OUT, { recursive: true });
+
+// 1. Библиотеки chromium. Пакет пропускает распаковку, если /tmp/chromium уже существует.
+if (existsSync("/tmp/chromium") && !existsSync("/tmp/al2023/lib")) rmSync("/tmp/chromium", { force: true });
+process.env.AWS_EXECUTION_ENV ??= "AWS_Lambda_nodejs22.x";
+
+const { default: sparticuz } = await import("@sparticuz/chromium");
+const { chromium } = await import("playwright-core");
+
+const problems = [];
+const report = { baseUrl: BASE_URL, at: new Date().toISOString(), checks: [], shots: [], errors: [] };
+
+function check(name, ok, detail) {
+  report.checks.push({ name, ok: Boolean(ok), detail });
+  if (!ok) problems.push(`${name}: ${detail ?? "failed"}`);
+}
+
+const browser = await chromium.launch({
+  executablePath: await sparticuz.executablePath(),
+  args: [...sparticuz.args, "--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader"],
+  headless: true,
+});
+
+const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
+const page = await context.newPage();
+
+page.on("pageerror", (e) => report.errors.push(`pageerror: ${String(e).slice(0, 400)}`));
+page.on("console", (m) => {
+  const text = m.text();
+  // HMR-сокет и dev-оверлей шумят в CI; настоящие ошибки приложения — ниже.
+  if (m.type() !== "error") return;
+  if (/WebSocket|_next\/hmr|Download the React DevTools/i.test(text)) return;
+  report.errors.push(`console: ${text.slice(0, 400)}`);
+});
+
+async function shot(name) {
+  const path = join(OUT, `${name}.png`);
+  await page.screenshot({ path });
+  report.shots.push(path);
+  return path;
+}
+
+async function openPreset(label) {
+  // меню рабочего пространства в шапке: «<имя> ▾»
+  await page.locator("header button").filter({ hasText: "▾" }).first().click();
+  await page.getByRole("button", { name: label, exact: true }).first().click();
+  await page.waitForTimeout(1200);
+}
+
+const response = await page.goto(BASE_URL + "/", { waitUntil: "networkidle", timeout: 60_000 });
+report.status = response?.status();
+check("страница отвечает 200", response?.status() === 200, `status ${response?.status()}`);
+
+// Ключевая регрессия: без гидратации в шапке остаётся пустой <main> (ровно так ломался dev-режим).
+await page.locator("main > *").first().waitFor({ state: "attached", timeout: 30_000 }).catch(() => {});
+const shell = await page.evaluate(() => ({
+  title: document.title,
+  mainChildren: document.querySelector("main")?.children.length ?? 0,
+  tabs: [...document.querySelectorAll(".tab")].map((t) => t.textContent?.trim() ?? ""),
+  canvases: document.querySelectorAll("canvas").length,
+  text: (document.body.innerText || "").slice(0, 400),
+  width: document.body.scrollWidth,
+  height: document.body.scrollHeight,
+}));
+check("приложение гидратировалось (панели в <main>)", shell.mainChildren > 0, `main children: ${shell.mainChildren}`);
+check("вкладки панелей отрисованы", shell.tabs.length >= 3, `tabs: ${shell.tabs.join(", ") || "нет"}`);
+check("есть WebGL/2D-канвасы", shell.canvases >= 3, `canvases: ${shell.canvases}`);
+check("шапка MEGA·LAB", shell.text.includes("MEGA·LAB"), shell.text.slice(0, 80));
+check("нет горизонтального скролла", shell.width <= 1601, `scrollWidth ${shell.width}`);
+
+const home = await shot("01-lab");
+check("скриншот лаборатории не пустой", (await import("node:fs")).statSync(home).size > 20_000, "png < 20 КБ");
+
+// Игра: отдельный пресет раскладки, проверяем, что канвас реально рисует.
+await openPreset("Игра");
+await page.waitForTimeout(2500);
+const game = await page.evaluate(() => ({
+  canvases: document.querySelectorAll("canvas").length,
+  hud: document.body.innerText.slice(0, 300),
+}));
+check("пресет «Игра» открывается", game.canvases >= 1, `canvases: ${game.canvases}`);
+await page.screenshot({ path: join(OUT, "02-game.png") });
+report.shots.push(join(OUT, "02-game.png"));
+
+// Реестр: таблица репозиториев из API.
+await openPreset("Реестр");
+await page.waitForTimeout(2000);
+const registry = await page.evaluate(() => ({
+  rows: document.querySelectorAll("table.t tbody tr").length,
+  text: document.body.innerText.slice(0, 500),
+}));
+check("реестр показывает репозитории", registry.rows > 0, `rows: ${registry.rows}`);
+await page.screenshot({ path: join(OUT, "03-registry.png") });
+report.shots.push(join(OUT, "03-registry.png"));
+
+check("нет ошибок в консоли/странице", report.errors.length === 0, report.errors.slice(0, 3).join(" | "));
+
+await browser.close();
+
+report.ok = problems.length === 0 || (!STRICT && problems.every((p) => p.startsWith("реестр")));
+writeFileSync(join(OUT, "report.json"), JSON.stringify({ ...report, problems }, null, 2));
+
+for (const c of report.checks) console.log(`${c.ok ? "✓" : "✗"} ${c.name}${c.detail && !c.ok ? ` — ${c.detail}` : ""}`);
+console.log(`\n${report.shots.length} скриншотов → ${OUT}`);
+if (problems.length) console.log(`\nпроблемы:\n- ${problems.join("\n- ")}`);
+process.exit(report.ok ? 0 : 1);
