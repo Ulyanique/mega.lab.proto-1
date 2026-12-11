@@ -5,6 +5,7 @@ import { NODE_MAP, PORT_COLORS, type ParamDef } from "@/lab/nodes";
 import { getList, onLibraryChange } from "@/lab/library";
 import type { ParamValue } from "@/lab/types";
 import { Empty } from "../ui";
+import { exportValue, supportsExport } from "@/lib/export-actions";
 
 export default function Inspector(_props: { panelId?: string }) {
   void _props;
@@ -50,6 +51,16 @@ export default function Inspector(_props: { panelId?: string }) {
 
       <div className="flex flex-wrap gap-2 mt-4">
         {def.out === "mat" && <button onClick={() => st.publish(node.id)}>→ в игру</button>}
+        {(def.out === "mesh" || def.out === "scene") && (
+          <>
+            <button disabled={!supportsExport(r?.value)} onClick={() => st.say(exportValue(r?.value, def.label, "stl").message)} title="Скачать STL">
+              STL
+            </button>
+            <button disabled={!supportsExport(r?.value)} onClick={() => st.say(exportValue(r?.value, def.label, "obj").message)} title="Скачать OBJ">
+              OBJ
+            </button>
+          </>
+        )}
         <button
           onClick={() => {
             const n = st.addNode(node.type, node.x + 30, node.y + 30, node.params);

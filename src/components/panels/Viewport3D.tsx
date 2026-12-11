@@ -7,6 +7,7 @@ import { buildScene, disposeBuilt, type BuiltScene } from "@/lab/bridge";
 import { results, useLab } from "@/lab/store";
 import { previewId } from "@/lab/target";
 import { NODE_MAP } from "@/lab/nodes";
+import { exportGLTF, exportValue, supportsExport } from "@/lib/export-actions";
 
 interface Ctx {
   renderer: THREE.WebGLRenderer;
@@ -154,6 +155,22 @@ export default function Viewport3D(_props: { panelId?: string }) {
     });
   }, [wire]);
 
+  /** Что доступно для экспорта: результат узла (STL/OBJ) и построенная сцена (glTF). */
+  const entry = id ? results.get(id) : undefined;
+  const nodeType = graph.nodes.find((n) => n.id === id)?.type;
+  const exportable = supportsExport(entry?.value);
+  const exportName = (nodeType && NODE_MAP[nodeType]?.label) || "mega-lab";
+
+  const doExport = (format: "stl" | "obj" | "gltf") => {
+    const st = useLab.getState();
+    if (format === "gltf") {
+      void exportGLTF(ctx.current?.built?.root, exportName).then((r) => st.say(r.message));
+      return;
+    }
+    const r = exportValue(entry?.value, exportName, format);
+    st.say(r.message);
+  };
+
   const frame = () => {
     const c = ctx.current;
     if (c) {
@@ -170,6 +187,15 @@ export default function Viewport3D(_props: { panelId?: string }) {
         <span className="dim">{info || "нет данных для 3D"}</span>
       </div>
       <div className="absolute right-2 top-2 flex items-center gap-1">
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("stl")} title="Экспорт детали в STL (3D-печать, CAD)">
+          stl
+        </button>
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("obj")} title="Экспорт в OBJ (сцена целиком)">
+          obj
+        </button>
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("gltf")} title="Экспорт сцены в glTF (GLB)">
+          gltf
+        </button>
         <button className={`ghost ${wire ? "on" : ""}`} onClick={() => setWire(!wire)} title="Каркас">
           wire
         </button>

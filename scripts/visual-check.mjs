@@ -9,7 +9,7 @@
  * На не-Amazon-Linux системных библиотек нет, поэтому скрипт выставляет AWS_EXECUTION_ENV,
  * чтобы пакет развернул комплект al2023 (libnss3, libnspr4 и остальное) и пробросил LD_LIBRARY_PATH.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:3000";
@@ -87,7 +87,60 @@ check("шапка MEGA·LAB", shell.text.includes("MEGA·LAB"), shell.text.slice
 check("нет горизонтального скролла", shell.width <= 1601, `scrollWidth ${shell.width}`);
 
 const home = await shot("01-lab");
-check("скриншот лаборатории не пустой", (await import("node:fs")).statSync(home).size > 20_000, "png < 20 КБ");
+check("скриншот лаборатории не пустой", statSync(home).size > 20_000, "png < 20 КБ");
+
+// --- история изменений: добавить узел из палитры и отменить
+const nodeCount = async () => {
+  const text = await page.locator("main").innerText();
+  const m = /(\d+) узлов/.exec(text);
+  return m ? Number(m[1]) : -1;
+};
+const before = await nodeCount();
+await page.keyboard.press("Control+k");
+await page.locator('input[placeholder^="команда"]').waitFor({ timeout: 5000 });
+await page.keyboard.type("Примитив");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(600);
+const afterAdd = await nodeCount();
+check("палитра добавляет узел", afterAdd === before + 1, `${before} → ${afterAdd}`);
+await page.keyboard.press("Control+z");
+await page.waitForTimeout(600);
+const afterUndo = await nodeCount();
+check("Ctrl+Z отменяет добавление узла", afterUndo === before, `${afterAdd} → ${afterUndo}`);
+
+// --- экспорт: STL из 3D-панели должен скачаться настоящим файлом
+const stlButton = page.getByRole("button", { name: "stl", exact: true });
+const canExport = (await stlButton.count()) > 0 && (await stlButton.first().isEnabled());
+if (canExport) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15_000 }),
+    stlButton.first().click(),
+  ]);
+  const file = await download.path();
+  const size = file ? statSync(file).size : 0;
+  report.download = { name: download.suggestedFilename(), size };
+  check("экспорт STL скачивается", download.suggestedFilename().endsWith(".stl") && size > 1_000, `${download.suggestedFilename()} · ${size} Б`);
+} else {
+  check("экспорт STL доступен", false, "кнопка stl неактивна");
+}
+
+// --- буфер обмена: выбрать узел, скопировать и вставить
+const firstNode = page.locator("[data-node]").first();
+if ((await firstNode.count()) > 0) {
+  const box = await firstNode.boundingBox();
+  if (box) await page.mouse.click(box.x + 40, box.y + 10);
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(600);
+  const pasted = await nodeCount();
+  check("Ctrl+C/V дублирует узел", pasted === before + 1, `${before} → ${pasted}`);
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(500);
+  check("Ctrl+Z убирает вставленный узел", (await nodeCount()) === before, `${pasted} → ${await nodeCount()}`);
+} else {
+  check("узлы найдены в DOM", false, "нет [data-node]");
+}
 
 // Игра: отдельный пресет раскладки, проверяем, что канвас реально рисует.
 await openPreset("Игра");

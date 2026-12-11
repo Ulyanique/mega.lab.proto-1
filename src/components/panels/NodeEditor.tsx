@@ -22,6 +22,7 @@ export default function NodeEditor() {
   const selected = useLab((s) => s.selected);
   const res = useLab((s) => s.res);
   useLab((s) => s.rev);
+  useLab((s) => s.histRev);
   const [view, setView] = useState({ x: 40, y: 30, k: 0.85 });
   const [conn, setConn] = useState<{ from: string; x: number; y: number } | null>(null);
   const [menu, setMenu] = useState<{ sx: number; sy: number; gx: number; gy: number } | null>(null);
@@ -265,8 +266,15 @@ export default function NodeEditor() {
         <span>
           {graph.nodes.length} узлов · {graph.edges.length} связей · {Math.round(view.k * 100)}%
         </span>
+        <span className="dimmer">Ctrl+Z — отменить · Ctrl+C/V — копировать/вставить узел</span>
       </div>
       <div className="absolute right-2 bottom-2 flex items-center gap-1">
+        <button className="ghost" disabled={!useLab.getState().canUndo()} onClick={() => useLab.getState().undo()} title="Отменить (Ctrl+Z)">
+          ↶
+        </button>
+        <button className="ghost" disabled={!useLab.getState().canRedo()} onClick={() => useLab.getState().redo()} title="Повторить (Ctrl+Shift+Z)">
+          ↷
+        </button>
         <button className="ghost" onClick={fit} title="Вписать (F)">
           ⌖
         </button>

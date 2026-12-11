@@ -73,7 +73,39 @@ export default function Shell() {
   };
 
   useEffect(() => {
+    /** В полях ввода не перехватываем системные сочетания (копирование текста, отмена ввода). */
+    const inField = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+
     const h = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && !inField(e.target)) {
+        const st = useLab.getState();
+        if (key === "z") {
+          e.preventDefault();
+          if (e.shiftKey) st.redo();
+          else st.undo();
+          return;
+        }
+        if (key === "y") {
+          e.preventDefault();
+          st.redo();
+          return;
+        }
+        if (key === "c") {
+          if (st.selected) {
+            e.preventDefault();
+            st.copyNode();
+          }
+          return;
+        }
+        if (key === "v") {
+          e.preventDefault();
+          st.pasteNode();
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
@@ -229,6 +261,10 @@ function Palette({
     list.push({ id: "save", label: "Сохранить рабочее пространство…", run: () => saveWorkspace() });
     saved.forEach((n) => list.push({ id: "l" + n, label: `Загрузить: ${n}`, run: () => loadWorkspace(n) }));
     [128, 256, 512].forEach((r) => list.push({ id: "r" + r, label: `Разрешение текстур: ${r}`, run: () => st.setRes(r) }));
+    list.push({ id: "undo", label: "Отменить изменение графа", hint: "Ctrl+Z", run: () => st.undo() });
+    list.push({ id: "redo", label: "Повторить изменение графа", hint: "Ctrl+Shift+Z", run: () => st.redo() });
+    list.push({ id: "copy", label: "Копировать выбранный узел", hint: "Ctrl+C", run: () => st.copyNode() });
+    list.push({ id: "paste", label: "Вставить скопированный узел", hint: "Ctrl+V", run: () => st.pasteNode() });
     list.push({ id: "pub", label: "Опубликовать выбранный материал в игру", run: () => st.publish(st.selected) });
     list.push({ id: "unpub", label: "Сбросить материал игры", run: () => st.publish(null) });
     return list;
