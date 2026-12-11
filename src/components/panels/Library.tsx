@@ -5,6 +5,11 @@ import { nativeFamilyFor } from "@/lab/parts";
 import { useLab } from "@/lab/store";
 import { Empty } from "../ui";
 
+/** Позиция нового узла рядом с центром графа (случайность — только в обработчике, не в рендере). */
+function spawnPos() {
+  return { x: 80 + Math.random() * 160, y: 80 + Math.random() * 160 };
+}
+
 export default function Library(_props: { panelId?: string }) {
   void _props;
   const [tab, setTab] = useState<"part" | "material">("part");
@@ -23,7 +28,7 @@ export default function Library(_props: { panelId?: string }) {
 
   const add = (i: CatalogEntry) => {
     const st = useLab.getState();
-    const x = 80 + Math.random() * 160, y = 80 + Math.random() * 160;
+    const { x, y } = spawnPos();
     if (tab === "material") {
       st.addNode("procmat", x, y, { id: i.itemId });
       st.say(`Материал «${i.name}» добавлен в граф`);

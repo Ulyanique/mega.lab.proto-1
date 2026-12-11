@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+/**
+ * Собирает офлайн-снимок каталога из репозиториев Ulyanique и кладёт его в
+ * `src/lib/registry/seed.json`. Нужен, чтобы лаборатория работала без сети
+ * и без лимита GitHub API: снимок — это «лучшее, что уже отобрано вручную».
+ *
+ * Запуск: `npm run seed:catalog`
+ * Переменные: GITHUB_TOKEN (сильно повышает лимит), LAB_GITHUB_OWNER.
+ */
+import { writeFileSync } from "node:fs";
+
+const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
+const H = { Accept: "application/vnd.github+json", "User-Agent": "mega-lab-seed" };
+if (process.env.GITHUB_TOKEN) H.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+
+/** Что тянем: роль + какие JSON-файлы считаем образцами. */
+const SOURCES = [
+  { repo: "parts.lab.proto-4", kind: "part" },
+  { repo: "parts.lab.proto-3", kind: "part" },
+  { repo: "parts.lab.proto-2", kind: "part" },
+  { repo: "parts.lab.proto-1", kind: "part" },
+  { repo: "mat.lab.proto-1", kind: "material" },
+];
+
+const NON_ITEM = /(materials|categories|lists|tables|extend|index)\.json$/;
+
+async function api(path) {
+  const res = await fetch(`https://api.github.com${path}`, { headers: H });
+  if (res.status === 403 || res.status === 429) {
+    throw new Error(`лимит GitHub API исчерпан (${res.status}). Задайте GITHUB_TOKEN и повторите.`);
+  }
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function tree(repo) {
+  const data = await api(`/repos/${OWNER}/${repo}/git/trees/main?recursive=1`);
+  return (data?.tree ?? []).filter((x) => x.type === "blob").map((x) => x.path);
+}
+
+async function file(repo, path) {
+  const res = await fetch(`https://api.github.com/repos/${OWNER}/${repo}/contents/${path}?ref=main`, {
+    headers: { ...H, Accept: "application/vnd.github.raw" },
+  });
+  if (!res.ok) return null;
+  return res.text();
+}
+
+function normalizePart(repo, path, json) {
+  const itemId = String(json.id ?? path.split("/").pop().replace(/\.json$/, ""));
+  const nm = json.name;
+  const name = typeof nm === "string" ? nm : (nm?.en ?? nm?.ru ?? itemId);
+  return {
+    repo,
+    kind: "part",
+    itemId,
+    name,
+    category: typeof json.category === "string" ? json.category : null,
+    meta: { designations: json.designations ?? [], partKind: json.kind ?? "part", description: json.description ?? null },
+    data: json,
+  };
+}
+
+function normalizeMaterial(repo, json, fallbackId) {
+  const itemId = String(json.id ?? fallbackId);
+  return {
+    repo,
+    kind: "material",
+    itemId,
+    name: String(json.name ?? itemId),
+    category: typeof json.category === "string" ? json.category : null,
+    meta: { schema: json.schema ?? null, nodes: Array.isArray(json.nodes) ? json.nodes.length : 0 },
+    data: json,
+  };
+}
+
+const items = [];
+const sources = [];
+
+for (const { repo, kind } of SOURCES) {
+  const paths = await tree(repo);
+  const targets =
+    kind === "part"
+      ? paths.filter((p) => /(^|\/)catalog\/(parts\/)?[^/]+\.json$/.test(p) && !NON_ITEM.test(p))
+      : paths.filter((p) => /^materials\/[^/]+\.json$/.test(p) && !/index\.json$/.test(p));
+
+  let taken = 0;
+  for (const path of targets) {
+    const text = await file(repo, path);
+    if (!text) continue;
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    const item =
+      kind === "part"
+        ? normalizePart(repo, path, json)
+        : Array.isArray(json.nodes)
+          ? normalizeMaterial(repo, json, path.replace(/^materials\//, "").replace(/\.json$/, ""))
+          : null;
+    if (!item) continue;
+    items.push(item);
+    taken++;
+  }
+  sources.push({ repo, kind, items: taken });
+  console.log(`${repo}: ${taken} образцов`);
+}
+
+const payload = { takenAt: new Date().toISOString().slice(0, 10), sources, items };
+const out = "src/lib/registry/seed.json";
+writeFileSync(out, JSON.stringify(payload));
+console.log(`\n${items.length} образцов → ${out} (${Math.round(JSON.stringify(payload).length / 1024)} КБ)`);

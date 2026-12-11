@@ -7,6 +7,7 @@ import { buildScene, disposeBuilt, type BuiltScene } from "@/lab/bridge";
 import { results, useLab } from "@/lab/store";
 import { previewId } from "@/lab/target";
 import { NODE_MAP } from "@/lab/nodes";
+import { exportGLTF, exportValue, supportsExport } from "@/lib/export-actions";
 
 interface Ctx {
   renderer: THREE.WebGLRenderer;
@@ -27,12 +28,17 @@ export default function Viewport3D(_props: { panelId?: string }) {
   const graph = useLab((s) => s.graph);
   const selected = useLab((s) => s.selected);
   const rev = useLab((s) => s.rev);
-  const [pinned, setPinned] = useState<string | null>(null);
+  const viewMode = useLab((s) => s.viewMode);
+  const pinned = useLab((s) => s.viewPinned);
   const [wire, setWire] = useState(false);
   const [grid, setGrid] = useState(true);
   const [spin, setSpin] = useState(false);
   const [info, setInfo] = useState("");
-  const id = previewId(graph, selected, pinned);
+  const id = previewId(graph, selected, { mode: viewMode, pinned });
+  const labelOf = (nodeId: string | null) =>
+    nodeId ? (NODE_MAP[graph.nodes.find((n) => n.id === nodeId)?.type ?? ""]?.label ?? "узел") : null;
+  const selectedLabel = selected && selected !== id ? labelOf(selected) : null;
+  const pinnedLabel = labelOf(pinned);
 
   useEffect(() => {
     const el = host.current!;
@@ -154,6 +160,22 @@ export default function Viewport3D(_props: { panelId?: string }) {
     });
   }, [wire]);
 
+  /** Что доступно для экспорта: результат узла (STL/OBJ) и построенная сцена (glTF). */
+  const entry = id ? results.get(id) : undefined;
+  const nodeType = graph.nodes.find((n) => n.id === id)?.type;
+  const exportable = supportsExport(entry?.value);
+  const exportName = (nodeType && NODE_MAP[nodeType]?.label) || "mega-lab";
+
+  const doExport = (format: "stl" | "obj" | "gltf") => {
+    const st = useLab.getState();
+    if (format === "gltf") {
+      void exportGLTF(ctx.current?.built?.root, exportName).then((r) => st.say(r.message));
+      return;
+    }
+    const r = exportValue(entry?.value, exportName, format);
+    st.say(r.message);
+  };
+
   const frame = () => {
     const c = ctx.current;
     if (c) {
@@ -166,10 +188,71 @@ export default function Viewport3D(_props: { panelId?: string }) {
   return (
     <div className="absolute inset-0">
       <div ref={host} className="absolute inset-0" />
-      <div className="absolute left-2 top-2 flex items-center gap-1" style={{ pointerEvents: "none" }}>
-        <span className="dim">{info || "нет данных для 3D"}</span>
+      <div className="absolute left-2 top-2 flex flex-col items-start gap-1" style={{ maxWidth: "calc(100% - 260px)" }}>
+        <div className="overlay flex items-center gap-2">
+          <span className="lbl">вид</span>
+          <span className="seg">
+            <button
+              className={!pinned && viewMode === "scene" ? "on" : ""}
+              aria-label="3D: сцена"
+              onClick={() => {
+                useLab.getState().setViewPinned(null);
+                useLab.getState().setViewMode("scene");
+              }}
+              title="Итог графа: выделение узлов на 3D не влияет"
+            >
+              сцена
+            </button>
+            <button
+              className={!pinned && viewMode === "selection" ? "on" : ""}
+              aria-label="3D: узел"
+              onClick={() => {
+                useLab.getState().setViewPinned(null);
+                useLab.getState().setViewMode("selection");
+              }}
+              title="Следовать за выделением: выбранный узел, без выделения — сцена"
+            >
+              узел
+            </button>
+          </span>
+          <span className="dimmer">
+            {pinned
+              ? "закреплено ⚲"
+              : viewMode === "scene"
+                ? "итог графа"
+                : selectedLabel
+                  ? "за выделением"
+                  : "нет выделения — сцена"}
+          </span>
+        </div>
+        <div className="overlay flex items-center gap-1">
+          <span data-info="3d" className="dim">{info || "нет данных для 3D"}</span>
+          {pinned && (
+            <button className="chip acc" onClick={() => useLab.getState().setViewPinned(null)} title="Снять закрепление">
+              {pinnedLabel} ×
+            </button>
+          )}
+          {!pinned && viewMode === "scene" && selectedLabel && (
+            <button
+              className="chip"
+              onClick={() => useLab.getState().setViewPinned(selected)}
+              title={`Показать в 3D: ${selectedLabel} (общий вид останется на переключателе «сцена»)`}
+            >
+              показать: {selectedLabel}
+            </button>
+          )}
+        </div>
       </div>
       <div className="absolute right-2 top-2 flex items-center gap-1">
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("stl")} title="Экспорт детали в STL (3D-печать, CAD)">
+          stl
+        </button>
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("obj")} title="Экспорт в OBJ (сцена целиком)">
+          obj
+        </button>
+        <button className="ghost" disabled={!exportable} onClick={() => doExport("gltf")} title="Экспорт сцены в glTF (GLB)">
+          gltf
+        </button>
         <button className={`ghost ${wire ? "on" : ""}`} onClick={() => setWire(!wire)} title="Каркас">
           wire
         </button>
@@ -179,7 +262,11 @@ export default function Viewport3D(_props: { panelId?: string }) {
         <button className={`ghost ${spin ? "on" : ""}`} onClick={() => setSpin(!spin)} title="Вращение">
           spin
         </button>
-        <button className={`ghost ${pinned ? "on" : ""}`} onClick={() => setPinned(pinned ? null : id)} title="Закрепить на этом узле — панель перестанет следовать за выбором">
+        <button
+          className={`ghost ${pinned ? "on" : ""}`}
+          onClick={() => useLab.getState().setViewPinned(pinned ? null : (selected ?? id))}
+          title={pinned ? "Снять закрепление" : "Закрепить выбранный узел (или текущий) — выбор в графе на 3D не влияет"}
+        >
           ⚲
         </button>
         <button className="ghost" onClick={frame} title="Вписать">

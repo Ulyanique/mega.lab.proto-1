@@ -10,6 +10,7 @@ export function startScheduler() {
   const tick = (trigger: string) => {
     runSync(trigger).catch(() => undefined);
   };
-  setTimeout(() => tick("boot"), 6000);
+  // LAB_SYNC_ON_BOOT=0 — не синхронизировать при старте (CI, демо без сети)
+  if (process.env.LAB_SYNC_ON_BOOT !== "0") setTimeout(() => tick("boot"), 6000);
   if (minutes > 0) setInterval(() => tick("schedule"), minutes * 60_000).unref?.();
 }

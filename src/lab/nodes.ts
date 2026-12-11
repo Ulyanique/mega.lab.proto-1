@@ -34,9 +34,9 @@ export interface InputDef {
   optional?: boolean;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 type Params = Record<string, any>;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 type Inputs = Record<string, any>;
 
 export interface NodeDef {

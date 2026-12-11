@@ -14,7 +14,7 @@ import Registry from "./panels/Registry";
 const Viewport3D = dynamic(() => import("./panels/Viewport3D"), { ssr: false });
 const GamePanel = dynamic(() => import("./panels/GamePanel"), { ssr: false });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 export const PANELS: Record<PanelKind, ComponentType<any>> = {
   nodes: NodeEditor,
   viewport: Viewport3D,

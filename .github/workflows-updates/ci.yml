@@ -1,0 +1,87 @@
+# CI для MEGA·LAB.
+# Скопируйте в .github/workflows/ci.yml: workflow-файлы требуют отдельного права `workflows` у токена.
+#   mkdir -p .github/workflows && cp .github/workflows-updates/ci.yml .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck · lint · build · visual
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Сборка без DATABASE_URL: проверяем режим встроенной PGlite.
+      - name: Build
+        run: npm run build
+
+      # Сервер поднимаем в офлайн-режиме: реестр из snapshot.json, каталог — из seed.json.
+      - name: Start server
+        run: |
+          set -euo pipefail
+          LAB_PGLITE_DIR=.artifacts/pglite LAB_GITHUB_OFFLINE=1 LAB_SYNC_ON_BOOT=0 \
+            npm start -- -p 3100 > /tmp/server.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          node -e "const h=require('/tmp/health.json'); if(!h.ok||h.mode!=='embedded'){console.error('health failed',h);process.exit(1)}"
+
+      - name: Seed catalog + API smoke
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST 'http://127.0.0.1:3100/api/registry/sync?wait=1' | tee /tmp/sync.json
+          node -e "const s=require('/tmp/sync.json'); if(!s.ok){console.error('sync failed',s);process.exit(1)}"
+          curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=part' > /tmp/parts.json
+          curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=material' > /tmp/mats.json
+          node -e "
+            const p=require('/tmp/parts.json').items ?? [];
+            const m=require('/tmp/mats.json').items ?? [];
+            console.log('parts', p.length, 'materials', m.length);
+            if (p.length + m.length === 0) { console.error('каталог пуст: seed.json не загрузился'); process.exit(1); }
+          "
+
+      # sparticuz chromium сам разворачивает al2023-библиотеки, apt-зависимости не нужны.
+      - name: Visual smoke (headless Chromium)
+        run: npm run test:visual
+        env:
+          BASE_URL: http://127.0.0.1:3100
+          VISUAL_OUT: .artifacts/visual
+
+      - name: Upload visual artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report
+          path: .artifacts/visual
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Server log
+        if: failure()
+        run: tail -n 120 /tmp/server.log || true

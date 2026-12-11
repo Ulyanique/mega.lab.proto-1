@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LayoutView, PANELS } from "./Dock";
 import { Menu, ago } from "./ui";
 import { PANEL_META, PRESETS, allTabs, findPanel, validLayout, type PanelKind } from "@/lab/layout";
@@ -30,7 +30,7 @@ export default function Shell() {
     return () => clearInterval(t);
   }, []);
 
-  const loadSaved = async () => {
+  const loadSaved = useCallback(async () => {
     try {
       const r = await fetch("/api/workspaces");
       const j = (await r.json()) as { items?: { name: string }[] };
@@ -38,10 +38,10 @@ export default function Shell() {
     } catch {
       /* ignore */
     }
-  };
-  useEffect(() => {
-    loadSaved();
   }, []);
+  useEffect(() => {
+    void loadSaved();
+  }, [loadSaved]);
 
   const saveWorkspace = async (nameIn?: string) => {
     const st = useLab.getState();
@@ -73,7 +73,39 @@ export default function Shell() {
   };
 
   useEffect(() => {
+    /** В полях ввода не перехватываем системные сочетания (копирование текста, отмена ввода). */
+    const inField = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+
     const h = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && !inField(e.target)) {
+        const st = useLab.getState();
+        if (key === "z") {
+          e.preventDefault();
+          if (e.shiftKey) st.redo();
+          else st.undo();
+          return;
+        }
+        if (key === "y") {
+          e.preventDefault();
+          st.redo();
+          return;
+        }
+        if (key === "c") {
+          if (st.selected) {
+            e.preventDefault();
+            st.copyNode();
+          }
+          return;
+        }
+        if (key === "v") {
+          e.preventDefault();
+          st.pasteNode();
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
@@ -229,6 +261,14 @@ function Palette({
     list.push({ id: "save", label: "Сохранить рабочее пространство…", run: () => saveWorkspace() });
     saved.forEach((n) => list.push({ id: "l" + n, label: `Загрузить: ${n}`, run: () => loadWorkspace(n) }));
     [128, 256, 512].forEach((r) => list.push({ id: "r" + r, label: `Разрешение текстур: ${r}`, run: () => st.setRes(r) }));
+    list.push({ id: "v3scene", label: "3D: общий вид (не следовать за выбором)", hint: "режим", run: () => (st.setViewPinned(null), st.setViewMode("scene")) });
+    list.push({ id: "v3sel", label: "3D: следовать за выбором узла", hint: "режим", run: () => (st.setViewPinned(null), st.setViewMode("selection")) });
+    list.push({ id: "v3pin", label: "3D: закрепить выбранный узел", hint: "⚲", run: () => st.setViewPinned(st.selected) });
+    list.push({ id: "v3unpin", label: "3D: снять закрепление", hint: "⚲", run: () => st.setViewPinned(null) });
+    list.push({ id: "undo", label: "Отменить изменение графа", hint: "Ctrl+Z", run: () => st.undo() });
+    list.push({ id: "redo", label: "Повторить изменение графа", hint: "Ctrl+Shift+Z", run: () => st.redo() });
+    list.push({ id: "copy", label: "Копировать выбранный узел", hint: "Ctrl+C", run: () => st.copyNode() });
+    list.push({ id: "paste", label: "Вставить скопированный узел", hint: "Ctrl+V", run: () => st.pasteNode() });
     list.push({ id: "pub", label: "Опубликовать выбранный материал в игру", run: () => st.publish(st.selected) });
     list.push({ id: "unpub", label: "Сбросить материал игры", run: () => st.publish(null) });
     return list;
