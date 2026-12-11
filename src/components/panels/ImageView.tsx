@@ -84,7 +84,7 @@ export default function ImageView(_props: { panelId?: string }) {
         {raster ? (
           <canvas ref={cv} style={{ maxWidth: "100%", maxHeight: "100%", aspectRatio: "1", imageRendering: "auto", boxShadow: "0 0 0 1px var(--line2)" }} />
         ) : (
-          <Empty>{entry?.error ? entry.error : "Выбранный узел не производит изображение (tex / mat)."}</Empty>
+          <Empty title={entry?.error ? "Ошибка узла" : "Нет изображения"}>{entry?.error ? entry.error : "Выберите узел, который выдаёт текстуру или материал (tex / mat)."}</Empty>
         )}
       </div>
       {raster && (

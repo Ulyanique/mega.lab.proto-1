@@ -59,7 +59,11 @@ function Split({ node }: { node: Extract<Layout, { t: "split" }> }) {
       </div>
       <div
         onPointerDown={onDown}
-        className="shrink-0 z-10 hover:bg-[var(--acc)]"
+        onDoubleClick={() => resize(node.id, 0.5)}
+        role="separator"
+        aria-orientation={row ? "vertical" : "horizontal"}
+        title="Тяните, чтобы изменить размер · двойной клик — поровну"
+        className="shrink-0 z-10 hover:bg-[var(--acc)] active:bg-[var(--acc)] transition-colors"
         style={{ background: "var(--line)", [row ? "width" : "height"]: 3, cursor: row ? "col-resize" : "row-resize" }}
       />
       <div style={{ flex: `${1 - node.ratio} 1 0`, minWidth: 0, minHeight: 0 }} className="relative">

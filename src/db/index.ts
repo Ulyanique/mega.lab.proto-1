@@ -34,7 +34,7 @@ function createDb(): Database {
   }
   // Требуется синхронный доступ к db из роутов: конструктор PGlite не блокирует,
   // запросы ставятся в очередь до готовности WASM-инстанса.
-  const dir = resolve(process.env.LAB_PGLITE_DIR || ".data/pglite");
+  const dir = resolve(/* turbopackIgnore: true */ process.env.LAB_PGLITE_DIR || ".data/pglite");
   // PGlite не создаёт родительские каталоги сам
   mkdirSync(dirname(dir), { recursive: true });
   const client = new PGlite(dir);

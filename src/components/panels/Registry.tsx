@@ -5,6 +5,31 @@ import { CONTRACTS } from "@/lab/contracts";
 import { Empty, ago } from "../ui";
 
 type Tab = "repos" | "feed" | "providers" | "contracts";
+type SortKey = "name" | "kind" | "stack" | "caps" | "score" | "pushed";
+interface Sort {
+  key: SortKey;
+  dir: 1 | -1;
+}
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "name", label: "репозиторий" },
+  { key: "kind", label: "роль" },
+  { key: "stack", label: "стек" },
+  { key: "caps", label: "контракты" },
+  { key: "score", label: "оценка" },
+  { key: "pushed", label: "обновлён" },
+];
+
+function sortValue(r: RepoRow, key: SortKey): string | number {
+  switch (key) {
+    case "name": return r.name.toLowerCase();
+    case "kind": return r.kind;
+    case "stack": return r.stack.join(" ");
+    case "caps": return r.capabilities.join(" ");
+    case "score": return r.score;
+    case "pushed": return r.pushedAt ? new Date(r.pushedAt).getTime() : 0;
+  }
+}
 
 export default function Registry(_props: { panelId?: string }) {
   void _props;
@@ -13,6 +38,7 @@ export default function Registry(_props: { panelId?: string }) {
   const [kind, setKind] = useState("all");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>({ key: "score", dir: -1 });
 
   useEffect(() => {
     if (tab === "feed") markSeen();
@@ -27,6 +53,18 @@ export default function Registry(_props: { panelId?: string }) {
   const rows = (data?.repos ?? []).filter(
     (r) => (kind === "all" ? !r.ignored : r.kind === kind) && (r.name + (r.description ?? "") + r.stack.join(" ")).toLowerCase().includes(q.toLowerCase()),
   );
+  const sorted = useMemo(
+    () =>
+      [...rows].sort((a, b) => {
+        const x = sortValue(a, sort.key);
+        const y = sortValue(b, sort.key);
+        const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ru");
+        return c * sort.dir || a.name.localeCompare(b.name);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, kind, q, sort],
+  );
+  const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === "score" || key === "pushed" ? -1 : 1 }));
   const last = data?.runs[0];
   const maxScore = Math.max(1, ...(data?.repos.map((r) => r.score) ?? [1]));
 
@@ -51,8 +89,9 @@ export default function Registry(_props: { panelId?: string }) {
 
       {tab === "repos" && (
         <>
-          <div className="flex items-center gap-1 px-2 py-1 flex-wrap shrink-0" style={{ borderBottom: "1px solid var(--line)" }}>
-            <button className={`ghost ${kind === "all" ? "on" : ""}`} onClick={() => setKind("all")}>
+          <div className="flex items-start gap-2 px-2 py-1 shrink-0" style={{ borderBottom: "1px solid var(--line)" }}>
+            <div className="flex items-center gap-1 flex-wrap flex-1 min-w-0">
+<button className={`ghost ${kind === "all" ? "on" : ""}`} onClick={() => setKind("all")}>
               все {data?.repos.filter((r) => !r.ignored).length ?? 0}
             </button>
             {kinds.map(([k, n]) => (
@@ -60,7 +99,11 @@ export default function Registry(_props: { panelId?: string }) {
                 {k} {n}
               </button>
             ))}
-            <input type="text" className="ml-auto w-[160px]" placeholder="поиск…" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <div className="flex items-center gap-2 shrink-0 h-[24px]">
+            <span className="dim">{sorted.length} из {data?.repos.filter((r) => !r.ignored).length ?? 0}</span>
+            <input type="text" className="w-[180px]" placeholder="поиск…" aria-label="Поиск репозиториев" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
           </div>
           <div className="flex-1 overflow-auto">
             {!data?.repos.length ? (
@@ -69,20 +112,33 @@ export default function Registry(_props: { panelId?: string }) {
               <table className="t">
                 <thead>
                   <tr>
-                    <th>репозиторий</th>
-                    <th>роль</th>
-                    <th>стек</th>
-                    <th>контракты</th>
-                    <th>оценка</th>
-                    <th>обновлён</th>
+                    {COLUMNS.map((c) => (
+                      <th
+                        key={c.key}
+                        className={`sortable ${sort.key === c.key ? "sorted" : ""}`}
+                        onClick={() => toggleSort(c.key)}
+                        aria-sort={sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+                        title="Сортировать"
+                      >
+                        {c.label}
+                        {sort.key === c.key && <span className="acc"> {sort.dir === 1 ? "↑" : "↓"}</span>}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r) => (
+                  {sorted.map((r) => (
                     <RepoRowView key={r.name} r={r} open={open === r.name} toggle={() => setOpen(open === r.name ? null : r.name)} maxScore={maxScore} fresh={new Date(r.firstSeenAt).getTime() > seen && seen > 0} />
                   ))}
                 </tbody>
               </table>
+            )}
+            {!!data?.repos.length && !sorted.length && (
+              <div className="empty-state">
+                <div className="title">Ничего не найдено</div>
+                <div>Измените запрос или выберите другую роль.</div>
+                <button onClick={() => (setQ(""), setKind("all"))}>Сбросить фильтры</button>
+              </div>
             )}
           </div>
         </>
@@ -192,7 +248,13 @@ export default function Registry(_props: { panelId?: string }) {
 function RepoRowView({ r, open, toggle, maxScore, fresh }: { r: RepoRow; open: boolean; toggle: () => void; maxScore: number; fresh: boolean }) {
   return (
     <>
-      <tr onClick={toggle} style={{ cursor: "pointer" }}>
+      <tr
+        onClick={toggle}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}
+        tabIndex={0}
+        aria-expanded={open}
+        style={{ cursor: "pointer", background: open ? "#101013" : undefined }}
+      >
         <td>
           {fresh && <span className="acc">● </span>}
           {r.name}
@@ -203,10 +265,10 @@ function RepoRowView({ r, open, toggle, maxScore, fresh }: { r: RepoRow; open: b
         <td className="dim">{r.stack.join(" ")}</td>
         <td className="dim">{r.capabilities.join(" ")}</td>
         <td>
-          <span style={{ display: "inline-block", width: 40, height: 3, background: "#1a1a1f", marginRight: 6, verticalAlign: "middle" }}>
-            <span style={{ display: "block", width: `${(r.score / maxScore) * 100}%`, height: 3, background: "var(--acc)" }} />
+          <span className="bar mr-2" style={{ width: 48 }}>
+            <span style={{ width: `${(r.score / maxScore) * 100}%` }} />
           </span>
-          {r.score}
+          <span className="mono">{r.score}</span>
         </td>
         <td className="dim">{ago(r.pushedAt)}</td>
       </tr>

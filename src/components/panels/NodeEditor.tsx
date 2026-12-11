@@ -277,29 +277,32 @@ export default function NodeEditor() {
 
       <div
         className="absolute left-2 bottom-2 flex items-center gap-2 dim"
-        style={{ pointerEvents: "none", maxWidth: "calc(100% - 250px)", overflow: "hidden" }}
+        style={{ pointerEvents: "none", maxWidth: "calc(100% - 340px)", overflow: "hidden" }}
       >
         <span className="whitespace-nowrap">
           {graph.nodes.length} узлов · {graph.edges.length} связей · {Math.round(view.k * 100)}%
         </span>
-        <span className="dimmer truncate min-w-0">двойной клик — в 3D · Ctrl+Z — отменить · Ctrl+C/V — копия узла</span>
+        <span className="dimmer truncate min-w-0">Двойной клик — в 3D · Пробел — добавить узел</span>
       </div>
-      <div className="absolute right-2 bottom-2 flex items-center gap-1">
+      <div className="absolute right-2 bottom-2 flex items-center gap-1 overlay !p-[2px]" role="toolbar" aria-label="Инструменты графа">
         <button className="ghost" disabled={!useLab.getState().canUndo()} onClick={() => useLab.getState().undo()} title="Отменить (Ctrl+Z)">
           ↶
         </button>
         <button className="ghost" disabled={!useLab.getState().canRedo()} onClick={() => useLab.getState().redo()} title="Повторить (Ctrl+Shift+Z)">
           ↷
         </button>
-        <button className="ghost" onClick={fit} title="Вписать (F)">
+        <button className="ghost" onClick={fit} title="Вписать (F)" aria-label="Вписать граф">
           ⌖
         </button>
-        {[128, 256, 512].map((r) => (
-          <button key={r} className={`ghost ${res === r ? "on" : ""}`} onClick={() => useLab.getState().setRes(r)} title="Разрешение текстур">
-            {r}
-          </button>
-        ))}
-        <button className="ghost" onClick={() => setMenu({ sx: 20, sy: 30, gx: toGraph(wrap.current!.getBoundingClientRect().left + 200, wrap.current!.getBoundingClientRect().top + 120).x, gy: toGraph(0, wrap.current!.getBoundingClientRect().top + 120).y })}>
+        <span className="lbl ml-1" title="Разрешение процедурных текстур">tex</span>
+        <span className="seg">
+          {[128, 256, 512].map((r) => (
+            <button key={r} className={res === r ? "on" : ""} onClick={() => useLab.getState().setRes(r)} title={`Разрешение текстур: ${r}px`} aria-pressed={res === r}>
+              {r}
+            </button>
+          ))}
+        </span>
+        <button className="primary" onClick={() => setMenu({ sx: 20, sy: 30, gx: toGraph(wrap.current!.getBoundingClientRect().left + 200, wrap.current!.getBoundingClientRect().top + 120).x, gy: toGraph(0, wrap.current!.getBoundingClientRect().top + 120).y })}>
           + узел
         </button>
       </div>

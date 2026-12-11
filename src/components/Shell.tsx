@@ -22,6 +22,7 @@ export default function Shell() {
   const toast = useLab((s) => s.toast);
   const [palette, setPalette] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
+  const [saveAs, setSaveAs] = useState(false);
 
   useEffect(() => {
     useLab.getState().hydrate();
@@ -40,12 +41,23 @@ export default function Shell() {
     }
   }, []);
   useEffect(() => {
-    void loadSaved();
-  }, [loadSaved]);
+    let alive = true;
+    fetch("/api/workspaces")
+      .then((r) => r.json() as Promise<{ items?: { name: string }[] }>)
+      .then((j) => alive && setSaved((j.items ?? []).map((i) => i.name)))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const saveWorkspace = async (nameIn?: string) => {
     const st = useLab.getState();
-    const name = nameIn ?? window.prompt("Имя рабочего пространства", st.workspace);
+    if (nameIn === undefined) {
+      setSaveAs(true);
+      return;
+    }
+    const name = nameIn.trim();
     if (!name) return;
     const r = await fetch("/api/workspaces", {
       method: "PUT",
@@ -56,7 +68,7 @@ export default function Shell() {
       useLab.setState({ workspace: name });
       st.say(`Сохранено: ${name}`);
       loadSaved();
-    }
+    } else st.say("Не удалось сохранить рабочее пространство");
   };
   const loadWorkspace = async (name: string) => {
     const r = await fetch(`/api/workspaces?name=${encodeURIComponent(name)}`);
@@ -68,7 +80,9 @@ export default function Shell() {
     st.say(`Загружено: ${name}`);
   };
   const deleteWorkspace = async (name: string) => {
+    if (!window.confirm(`Удалить рабочее пространство «${name}»?`)) return;
     await fetch(`/api/workspaces?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+    useLab.getState().say(`Удалено: ${name}`);
     loadSaved();
   };
 
@@ -129,11 +143,11 @@ export default function Shell() {
 
   return (
     <div className="flex flex-col h-screen w-screen">
-      <header className="flex items-center h-[30px] shrink-0 px-2 gap-1" style={{ background: "#09090b", borderBottom: "1px solid var(--line)" }}>
-        <span className="mr-2 tracking-[0.2em]" style={{ color: "var(--acc)" }}>
+      <header className="flex items-center h-[34px] shrink-0 px-3 gap-1" style={{ background: "#09090b", borderBottom: "1px solid var(--line)" }}>
+        <span className="mr-3 tracking-[0.2em] font-semibold text-[12px]" style={{ color: "var(--acc)" }}>
           MEGA·LAB
         </span>
-        <Menu label={<>{workspace} <span className="dim">▾</span></>}>
+        <Menu title="Рабочее пространство" label={<>{workspace} <span className="dim">▾</span></>}>
           {(close) => (
             <>
               <div className="item lbl">Раскладки</div>
@@ -151,6 +165,7 @@ export default function Shell() {
                       <span style={{ color: n === workspace ? "var(--acc)" : undefined }}>{n}</span>
                       <span
                         className="dim hover:text-white"
+                        title="Удалить"
                         onClick={(e) => {
                           e.stopPropagation();
                           deleteWorkspace(n);
@@ -181,8 +196,9 @@ export default function Shell() {
         </Menu>
         <div className="flex-1" />
         <SyncBadge />
-        <button className="ghost dim" onClick={() => setPalette(true)} title="Командная палитра">
-          ⌘K
+        <button className="ghost flex items-center gap-2 dim" onClick={() => setPalette(true)} title="Командная палитра (Ctrl+K)" aria-label="Командная палитра">
+          <span>Команды</span>
+          <kbd>Ctrl K</kbd>
         </button>
       </header>
 
@@ -206,11 +222,10 @@ export default function Shell() {
         )}
       </main>
 
-      {toast && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 px-3 py-1.5 z-[100]" style={{ background: "#101013", border: "1px solid var(--line2)" }}>
-          {toast}
-        </div>
-      )}
+      <div role="status" aria-live="polite">
+        {toast && <div className="toast">{toast}</div>}
+      </div>
+      {saveAs && <SaveDialog initial={workspace} existing={saved} onClose={() => setSaveAs(false)} onSave={(n) => (setSaveAs(false), void saveWorkspace(n))} />}
       {palette && <Palette onClose={() => setPalette(false)} saveWorkspace={saveWorkspace} saved={saved} loadWorkspace={loadWorkspace} />}
     </div>
   );
@@ -274,16 +289,16 @@ function Palette({
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
-  const filtered = cmds.filter((c) => (c.label + (c.hint ?? "")).toLowerCase().includes(q.toLowerCase())).slice(0, 14);
+  const filtered = cmds.filter((c) => (c.label + (c.hint ?? "")).toLowerCase().includes(q.toLowerCase())).slice(0, 40);
   return (
-    <div className="fixed inset-0 z-[200] flex items-start justify-center pt-[12vh]" style={{ background: "#000a" }} onMouseDown={onClose}>
-      <div className="w-[520px] max-w-[92vw]" style={{ background: "#0e0e11", border: "1px solid var(--line2)" }} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="backdrop pt-[12vh] items-start" onMouseDown={onClose}>
+      <div className="dialog w-[560px] max-w-[92vw] overflow-hidden" role="dialog" aria-modal="true" aria-label="Командная палитра" onMouseDown={(e) => e.stopPropagation()}>
         <input
           ref={ref}
           value={q}
           onChange={(e) => (setQ(e.target.value), setSel(0))}
           placeholder="команда, панель, узел…"
-          className="w-full !border-0 !border-b !rounded-none px-3 py-2"
+          className="w-full !border-0 !border-b !rounded-none px-3 !py-2.5 text-[13px]"
           style={{ borderBottom: "1px solid var(--line2)" }}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
@@ -299,18 +314,62 @@ function Palette({
           {filtered.map((c, i) => (
             <div
               key={c.id}
-              className="flex justify-between px-3 py-1 cursor-pointer"
-              style={{ background: i === sel ? "#1a1a1f" : undefined }}
+              ref={(el) => {
+                if (el && i === sel) el.scrollIntoView({ block: "nearest" });
+              }}
+              className="flex justify-between gap-4 px-3 py-1.5 cursor-pointer"
+              style={{ background: i === sel ? "#1a1a1f" : undefined, boxShadow: i === sel ? "inset 2px 0 0 var(--acc)" : undefined }}
               onMouseEnter={() => setSel(i)}
               onClick={() => (c.run(), onClose())}
             >
-              <span>{c.label}</span>
-              <span className="dim">{c.hint}</span>
+              <span className="truncate">{c.label}</span>
+              {c.hint && <span className="dim shrink-0">{c.hint}</span>}
             </div>
           ))}
-          {!filtered.length && <div className="px-3 py-2 dim">ничего не найдено</div>}
+          {!filtered.length && <div className="px-3 py-3 dim">Ничего не найдено по запросу «{q}»</div>}
+        </div>
+        <div className="flex gap-4 px-3 py-1.5 dim text-[11px]" style={{ borderTop: "1px solid var(--line)" }}>
+          <span><kbd>↑↓</kbd> выбор</span>
+          <span><kbd>Enter</kbd> выполнить</span>
+          <span><kbd>Esc</kbd> закрыть</span>
         </div>
       </div>
+    </div>
+  );
+}
+
+function SaveDialog({ initial, existing, onClose, onSave }: { initial: string; existing: string[]; onClose: () => void; onSave: (name: string) => void }) {
+  const [name, setName] = useState(initial);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const trimmed = name.trim();
+  const overwrite = existing.includes(trimmed);
+  const submit = () => trimmed && onSave(trimmed);
+  return (
+    <div className="backdrop pt-[18vh] items-start" onMouseDown={onClose}>
+      <form
+        className="dialog w-[400px] max-w-[92vw] p-4 flex flex-col gap-3"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Сохранить рабочее пространство"
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => (e.preventDefault(), submit())}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+      >
+        <div className="text-[13px] text-[var(--fg-strong)]">Сохранить рабочее пространство</div>
+        <div className="dim">Сохраняются раскладка панелей и граф узлов.</div>
+        <input ref={ref} type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Название" aria-label="Название" className="!py-1.5" />
+        <div className="h-[16px]" style={{ color: overwrite ? "var(--acc)" : "var(--dim)" }}>
+          {overwrite ? "Пространство с таким именем будет перезаписано" : ""}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose}>Отмена</button>
+          <button type="submit" className="primary" disabled={!trimmed}>{overwrite ? "Перезаписать" : "Сохранить"}</button>
+        </div>
+      </form>
     </div>
   );
 }

@@ -19,10 +19,24 @@ export default function Inspector(_props: { panelId?: string }) {
 
   if (!node || !def) {
     return (
-      <Empty>
-        Выберите узел в графе — здесь появятся его параметры.
-        <div className="mt-3 dimmer">Пробел / правый клик в графе — добавить узел · Del — удалить · F — вписать</div>
-      </Empty>
+      <div className="absolute inset-0 overflow-auto p-4">
+        <div className="text-[13px] mb-1">Параметры узла</div>
+        <div className="dim mb-4">Выберите узел в графе — здесь появятся его параметры и экспорт.</div>
+        <div className="lbl mb-1">Быстрые действия</div>
+        {[
+          ["Добавить узел", "Пробел · ПКМ"],
+          ["Удалить узел", "Del"],
+          ["Вписать граф", "F"],
+          ["Копировать / вставить", "Ctrl+C / V"],
+          ["Отменить / повторить", "Ctrl+Z / Shift+Z"],
+          ["Развернуть панель", "Alt+Enter"],
+        ].map(([a, k]) => (
+          <div key={a} className="hint-row">
+            <span>{a}</span>
+            <kbd>{k}</kbd>
+          </div>
+        ))}
+      </div>
     );
   }
   const r = results.get(node.id);

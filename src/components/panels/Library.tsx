@@ -21,7 +21,7 @@ export default function Library(_props: { panelId?: string }) {
   const filtered = (list ?? []).filter((i) => (i.name + i.itemId + (i.category ?? "") + JSON.stringify(i.meta.designations ?? "")).toLowerCase().includes(q.toLowerCase()));
   const groups = new Map<string, CatalogEntry[]>();
   for (const i of filtered) {
-    const k = i.category ?? "—";
+    const k = i.category ?? "Без категории";
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(i);
   }
@@ -49,12 +49,13 @@ export default function Library(_props: { panelId?: string }) {
         <button className={`ghost ${tab === "material" ? "on" : ""}`} onClick={() => setTab("material")}>
           материалы
         </button>
-        <input type="text" className="flex-1 ml-1" placeholder="поиск…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="text" className="flex-1 ml-1" placeholder="поиск…" aria-label="Поиск по каталогу" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="dim">{filtered.length}</span>
       </div>
       <div className="flex-1 overflow-auto">
-        {list === undefined && <Empty>загрузка…</Empty>}
-        {list && !list.length && <Empty>Каталог пуст. Нажмите индикатор sync справа вверху — реестр заберёт образцы из репозиториев Ulyanique.</Empty>}
+        {list === undefined && <Empty>Загрузка каталога…</Empty>}
+        {list && !list.length && <Empty title="Каталог пуст">Нажмите индикатор sync справа вверху — реестр заберёт образцы из репозиториев Ulyanique.</Empty>}
+        {!!list?.length && !filtered.length && <Empty title="Ничего не найдено">Измените поисковый запрос.</Empty>}
         {[...groups.entries()].map(([cat, items]) => (
           <div key={cat}>
             <div className="lbl px-3 pt-2 pb-1">{cat}</div>
@@ -62,7 +63,7 @@ export default function Library(_props: { panelId?: string }) {
               const nat = tab === "part" ? nativeFamilyFor(i.itemId) : null;
               const des = ((i.meta.designations as string[] | undefined) ?? []).slice(0, 2).join(" · ");
               return (
-                <div key={i.key} className="flex items-center gap-2 px-3 py-[3px] hover:bg-[#131317] group">
+                <div key={i.key} className="flex items-center gap-2 px-3 py-[4px] row-hover group">
                   <div className="flex-1 min-w-0">
                     <div className="truncate">{i.name}</div>
                     <div className="dimmer truncate">
@@ -70,7 +71,7 @@ export default function Library(_props: { panelId?: string }) {
                     </div>
                   </div>
                   {tab === "part" && <span className={`chip ${nat ? (nat.exact ? "ok" : "hot") : ""}`}>{nat ? (nat.exact ? "native" : "≈") : "json"}</span>}
-                  <button className="ghost opacity-0 group-hover:opacity-100" onClick={() => add(i)} disabled={tab === "part" && !nat}>
+                  <button className="ghost opacity-40 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => add(i)} disabled={tab === "part" && !nat}>
                     + граф
                   </button>
                 </div>

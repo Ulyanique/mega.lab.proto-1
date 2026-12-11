@@ -21,12 +21,17 @@ export function Menu({
     const h = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
+    document.addEventListener("keydown", k);
+    return () => {
+      document.removeEventListener("mousedown", h);
+      document.removeEventListener("keydown", k);
+    };
   }, [open]);
   return (
     <div ref={ref} className={`relative inline-block ${className}`}>
-      <button className={`ghost ${open ? "on" : ""}`} title={title} onClick={() => setOpen((o) => !o)}>
+      <button className={`ghost ${open ? "on" : ""}`} title={title} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {label}
       </button>
       {open && (
@@ -66,6 +71,11 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   return `${Math.round(s / 86400 / 30)} мес`;
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="p-4 dim">{children}</div>;
+export function Empty({ children, title }: { children: ReactNode; title?: string }) {
+  return (
+    <div className="empty-state">
+      {title && <div className="title">{title}</div>}
+      <div>{children}</div>
+    </div>
+  );
 }

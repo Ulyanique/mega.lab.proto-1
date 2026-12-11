@@ -120,6 +120,7 @@ export default function Viewport3D(_props: { panelId?: string }) {
       c.built = null;
     }
     if (!entry?.value || !node) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setInfo(entry?.error ?? "");
       return;
     }
