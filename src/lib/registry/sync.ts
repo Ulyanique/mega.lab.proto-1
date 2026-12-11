@@ -1,6 +1,7 @@
-import { db } from "@/db";
+import { createHash } from "node:crypto";
+import { db, ensureSchema } from "@/db";
 import { catalogItems, repoEvents, repos, syncRuns } from "@/db/schema";
-import { eq, inArray, and, notInArray } from "drizzle-orm";
+import { eq, inArray, and, notInArray, sql } from "drizzle-orm";
 import { classify, detectStack } from "./classify";
 import snapshot from "./snapshot.json";
 
@@ -42,12 +43,35 @@ async function ghJson<T>(url: string): Promise<T | null> {
   }
 }
 
+/** raw.githubusercontent.com может быть недоступен (корпоративный прокси, фильтр) — тогда читаем через API. */
+let rawHostBlocked = false;
+
 async function rawText(repo: string, branch: string, path: string): Promise<string | null> {
+  if (!rawHostBlocked) {
+    try {
+      const res = await fetch(`${RAW}/${OWNER}/${repo}/${branch}/${encodeURI(path)}`, {
+        signal: AbortSignal.timeout(20000),
+        cache: "no-store",
+      });
+      if (res.ok) return await res.text();
+      // 404 — файла нет, это не повод переключаться на другой источник
+      if (res.status !== 404) rawHostBlocked = true;
+    } catch {
+      rawHostBlocked = true;
+    }
+  }
+  return contentsApiText(repo, branch, path);
+}
+
+async function contentsApiText(repo: string, branch: string, path: string): Promise<string | null> {
   try {
-    const res = await fetch(`${RAW}/${OWNER}/${repo}/${branch}/${path}`, {
+    const res = await fetch(`${GH}/repos/${OWNER}/${repo}/contents/${encodeURI(path)}?ref=${encodeURIComponent(branch)}`, {
+      headers: { ...ghHeaders(), Accept: "application/vnd.github.raw" },
       signal: AbortSignal.timeout(20000),
       cache: "no-store",
     });
+    const rem = res.headers.get("x-ratelimit-remaining");
+    if (rem !== null) rateRemaining = Number(rem);
     if (!res.ok) return null;
     return await res.text();
   } catch {
@@ -78,23 +102,28 @@ export interface SyncResult {
   message: string;
 }
 
-let running: Promise<SyncResult> | null = null;
+const syncState = globalThis as typeof globalThis & { __labSync?: Promise<SyncResult> | null };
 
-/** Один синк за раз: повторные вызовы подхватывают идущий. */
-export function runSync(trigger: string): Promise<SyncResult> {
-  if (!running) {
-    running = doSync(trigger).finally(() => {
-      running = null;
+/**
+ * Один синк за раз: повторные вызовы подхватывают идущий.
+ * Состояние держим на globalThis — в dev бандлы instrumentation и роутов разные,
+ * иначе планировщик и кнопка «sync» запускали бы две синхронизации одновременно.
+ */
+export function runSync(trigger: string, opts: { forceIngest?: boolean } = {}): Promise<SyncResult> {
+  if (!syncState.__labSync) {
+    syncState.__labSync = doSync(trigger, opts).finally(() => {
+      syncState.__labSync = null;
     });
   }
-  return running;
+  return syncState.__labSync;
 }
 
 export function isSyncing() {
-  return running !== null;
+  return !!syncState.__labSync;
 }
 
-async function doSync(trigger: string): Promise<SyncResult> {
+async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Promise<SyncResult> {
+  await ensureSchema();
   const log: string[] = [];
   const say = (s: string) => log.push(`${new Date().toISOString().slice(11, 19)} ${s}`);
   const [run] = await db.insert(syncRuns).values({ trigger }).returning();
@@ -122,6 +151,7 @@ async function doSync(trigger: string): Promise<SyncResult> {
       say("GitHub API недоступен (лимит?) — реестр засеян встроенным снимком; свежие данные придут при следующей синхронизации");
     }
     say(`GitHub: ${all.length} репозиториев, лимит API: ${rateRemaining ?? "?"}`);
+    if (rawHostBlocked) say("raw.githubusercontent.com недоступен — контент читается через Contents API");
 
     const existingRows = await db.select().from(repos);
     const existing = new Map(existingRows.map((r) => [r.name, r]));
@@ -132,8 +162,10 @@ async function doSync(trigger: string): Promise<SyncResult> {
     const changed: string[] = [];
 
     // 2. upsert базовых полей
+    let forks = 0;
     for (const g of all) {
-      if (g.fork) continue;
+      // Форки — зеркала тех же проектов: держим в реестре для полноты, но не считаем поставщиками.
+      if (g.fork) forks++;
       const c = classify(g.name, g.description);
       const prev = existing.get(g.name);
       const pushed = g.pushed_at ? new Date(g.pushed_at) : null;
@@ -150,24 +182,28 @@ async function doSync(trigger: string): Promise<SyncResult> {
         family: c.family,
         iteration: c.iteration,
         capabilities: c.capabilities,
-        ignored: c.kind === "offtopic" || g.archived,
+        ignored: c.kind === "offtopic" || g.archived || g.fork,
         syncedAt: new Date(),
       };
       if (!prev) {
         await db.insert(repos).values({ name: g.name, ...base });
         added++;
-        changed.push(g.name);
-        events.push({ repo: g.name, type: "added", detail: g.description, pushedAt: pushed });
+        if (!g.fork) {
+          changed.push(g.name);
+          events.push({ repo: g.name, type: "added", detail: g.description, pushedAt: pushed });
+        }
       } else {
         await db.update(repos).set(base).where(eq(repos.name, g.name));
         if (pushed && (!prev.pushedAt || prev.pushedAt.getTime() !== pushed.getTime())) {
           updated++;
-          changed.push(g.name);
-          events.push({ repo: g.name, type: "updated", detail: null, pushedAt: pushed });
+          if (!g.fork) {
+            changed.push(g.name);
+            events.push({ repo: g.name, type: "updated", detail: null, pushedAt: pushed });
+          }
         }
       }
     }
-    say(`новых: ${added}, обновлённых: ${updated}`);
+    say(`новых: ${added}, обновлённых: ${updated}${forks ? `, зеркал (форков) ${forks}` : ""}`);
 
     const fresh = await db.select().from(repos);
     const byName = new Map(fresh.map((r) => [r.name, r]));
@@ -224,14 +260,37 @@ async function doSync(trigger: string): Promise<SyncResult> {
       (r) =>
         (r.kind === "parts" || r.kind === "materials") &&
         !r.ignored &&
-        (!r.ingestedPushedAt || !r.pushedAt || r.ingestedPushedAt.getTime() !== r.pushedAt.getTime()),
+        (opts.forceIngest ||
+          !r.ingestedPushedAt ||
+          !r.pushedAt ||
+          r.ingestedPushedAt.getTime() !== r.pushedAt.getTime()),
     );
+    const contentEvents: typeof events = [];
     for (const r of ingestTargets) {
-      const n = r.kind === "parts" ? await ingestParts(r.name, r.defaultBranch, say) : await ingestMaterials(r.name, r.defaultBranch, say);
-      if (n === null) continue;
-      ingested += n;
-      await db.update(repos).set({ itemCount: n, ingestedPushedAt: r.pushedAt }).where(eq(repos.name, r.name));
+      const d = r.kind === "parts" ? await ingestParts(r.name, r.defaultBranch, say) : await ingestMaterials(r.name, r.defaultBranch, say);
+      if (d === null) continue;
+      ingested += d.total;
+      // Дифф по содержимому, а не только по pushed_at: что именно изменилось в каталоге.
+      if (r.contentHash && r.contentHash !== d.hash && d.added + d.removed + d.changed > 0) {
+        contentEvents.push({
+          repo: r.name,
+          type: "changed",
+          detail: `контент: +${d.added} −${d.removed} ~${d.changed} · всего ${d.total}`,
+          pushedAt: r.pushedAt,
+        });
+        say(`${r.name}: контент изменился (+${d.added} −${d.removed} ~${d.changed})`);
+      }
+      await db
+        .update(repos)
+        .set({
+          itemCount: d.total,
+          ingestedPushedAt: r.pushedAt,
+          contentHash: d.hash,
+          lastDiff: { added: d.added, removed: d.removed, changed: d.changed, total: d.total },
+        })
+        .where(eq(repos.name, r.name));
     }
+    if (contentEvents.length) await db.insert(repoEvents).values(contentEvents);
     say(`ингест образцов: ${ingested}`);
 
     // 6. оценка «лучшего решения»
@@ -253,7 +312,16 @@ interface TreeResp {
 
 const NON_PART = /(materials|categories|lists|tables|extend|index)\.json$/;
 
-async function ingestParts(repo: string, branch: string, say: (s: string) => void): Promise<number | null> {
+interface IngestDiff {
+  total: number;
+  added: number;
+  removed: number;
+  changed: number;
+  /** sha1 отпечаток содержимого каталога этого репозитория. */
+  hash: string;
+}
+
+async function ingestParts(repo: string, branch: string, say: (s: string) => void): Promise<IngestDiff | null> {
   const t = await ghJson<TreeResp>(`${GH}/repos/${OWNER}/${repo}/git/trees/${branch}?recursive=1`);
   let files: { path: string }[];
   if (t) {
@@ -293,10 +361,15 @@ async function ingestParts(repo: string, branch: string, say: (s: string) => voi
       return null;
     }
   });
-  return await storeItems(repo, "part", items.filter((x): x is NonNullable<typeof x> => !!x));
+  const parsed = items.filter((x): x is NonNullable<typeof x> => !!x);
+  if (files.length && !parsed.length) {
+    say(`${repo}: ни один файл деталей не прочитан — повтор в следующем цикле`);
+    return null;
+  }
+  return await storeItems(repo, "part", parsed);
 }
 
-async function ingestMaterials(repo: string, branch: string, say: (s: string) => void): Promise<number | null> {
+async function ingestMaterials(repo: string, branch: string, say: (s: string) => void): Promise<IngestDiff | null> {
   // индекс материалов читаем напрямую с raw.githubusercontent — без лимитов REST API
   const idxTxt = await rawText(repo, branch, "materials/index.json");
   let ids: string[] = [];
@@ -311,7 +384,8 @@ async function ingestMaterials(repo: string, branch: string, say: (s: string) =>
     const t = await ghJson<TreeResp>(`${GH}/repos/${OWNER}/${repo}/git/trees/${branch}?recursive=1`);
     if (!t) {
       say(`${repo}: нет каталога материалов`);
-      return repoHasNoMaterials(repo) ? 0 : null;
+      // репозиторий с ролью materials, но без каталога: не считаем это ошибкой
+      return isMaterialsRepo(repo) ? { total: 0, added: 0, removed: 0, changed: 0, hash: emptyHash() } : null;
     }
     ids = t.tree.filter((x) => x.type === "blob" && /^materials\/[^/]+\.json$/.test(x.path) && !/index\.json$/.test(x.path)).map((x) => x.path.replace(/^materials\//, "").replace(/\.json$/, ""));
   }
@@ -337,28 +411,80 @@ async function ingestMaterials(repo: string, branch: string, say: (s: string) =>
       return null;
     }
   });
-  return await storeItems(repo, "material", items.filter((x): x is NonNullable<typeof x> => !!x));
+  const parsed = items.filter((x): x is NonNullable<typeof x> => !!x);
+  if (ids.length && !parsed.length) {
+    say(`${repo}: ни один материал не прочитан — повтор в следующем цикле`);
+    return null;
+  }
+  return await storeItems(repo, "material", parsed);
 }
 
-function repoHasNoMaterials(repo: string) {
+function isMaterialsRepo(repo: string) {
   return repo !== "mat.lab.proto-1";
 }
 
-async function storeItems(repo: string, kind: string, items: (typeof catalogItems.$inferInsert)[]): Promise<number> {
-  for (const it of items) {
+function emptyHash() {
+  return createHash("sha1").update("").digest("hex");
+}
+
+/**
+ * Детерминированная сериализация: jsonb в PostgreSQL меняет порядок ключей,
+ * поэтому обычный JSON.stringify давал бы ложные диффы на каждом синке.
+ */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+}
+
+/**
+ * Пишет образцы пакетами (а не по одному) и возвращает дифф относительно того,
+ * что уже лежало в базе, плюс отпечаток содержимого для следующего сравнения.
+ */
+async function storeItems(repo: string, kind: string, items: (typeof catalogItems.$inferInsert)[]): Promise<IngestDiff> {
+  const prevRows = await db
+    .select({ key: catalogItems.key, data: catalogItems.data })
+    .from(catalogItems)
+    .where(and(eq(catalogItems.repo, repo), eq(catalogItems.kind, kind)));
+  const prev = new Map(prevRows.map((r) => [r.key, stableStringify(r.data ?? null)]));
+  const next = new Map(items.map((i) => [i.key, stableStringify(i.data ?? null)]));
+
+  let added = 0;
+  let changed = 0;
+  for (const [key, value] of next) {
+    if (!prev.has(key)) added++;
+    else if (prev.get(key) !== value) changed++;
+  }
+  let removed = 0;
+  for (const key of prev.keys()) if (!next.has(key)) removed++;
+
+  const hash = createHash("sha1");
+  for (const key of [...next.keys()].sort()) hash.update(`${key}:${next.get(key)}\n`);
+  const fingerprint = hash.digest("hex");
+
+  const CHUNK = 100;
+  for (let i = 0; i < items.length; i += CHUNK) {
     await db
       .insert(catalogItems)
-      .values(it)
+      .values(items.slice(i, i + CHUNK))
       .onConflictDoUpdate({
         target: catalogItems.key,
-        set: { name: it.name, category: it.category, meta: it.meta, data: it.data, updatedAt: new Date() },
+        set: {
+          name: sql`excluded.name`,
+          category: sql`excluded.category`,
+          meta: sql`excluded.meta`,
+          data: sql`excluded.data`,
+          updatedAt: new Date(),
+        },
       });
   }
   const keys = items.map((i) => i.key);
   if (keys.length) {
     await db.delete(catalogItems).where(and(eq(catalogItems.repo, repo), eq(catalogItems.kind, kind), notInArray(catalogItems.key, keys)));
   }
-  return items.length;
+  return { total: items.length, added, removed, changed, hash: fingerprint };
 }
 
 /**
@@ -373,6 +499,7 @@ export async function rescore() {
     if (r.iteration !== null) maxIter.set(r.family, Math.max(maxIter.get(r.family) ?? 0, r.iteration));
   }
   const now = Date.now();
+  const pending: { name: string; score: number; parts: Record<string, number> }[] = [];
   for (const r of rows) {
     const days = r.pushedAt ? (now - r.pushedAt.getTime()) / 86400000 : 400;
     const fresh = 30 * Math.exp(-Math.max(0, days) / 45);
@@ -389,7 +516,15 @@ export async function rescore() {
       tech: round1(Math.min(10, tech)),
     };
     const score = round1(Object.values(parts).reduce((a, b) => a + b, 0));
-    await db.update(repos).set({ score: r.ignored ? 0 : score, scoreParts: parts }).where(eq(repos.name, r.name));
+    pending.push({ name: r.name, score: r.ignored ? 0 : score, parts });
+  }
+  // записи обновляем пачками, а не по одной — при 200+ репозиториях это заметно быстрее
+  for (let i = 0; i < pending.length; i += 50) {
+    await Promise.all(
+      pending.slice(i, i + 50).map((p) =>
+        db.update(repos).set({ score: p.score, scoreParts: p.parts }).where(eq(repos.name, p.name)),
+      ),
+    );
   }
 }
 

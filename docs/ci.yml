@@ -1,0 +1,55 @@
+# CI для MEGA·LAB.
+# Скопируйте в .github/workflows/ci.yml: workflow-файлы требуют отдельного права `workflows` у токена.
+#   mkdir -p .github/workflows && cp docs/ci.yml .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck · lint · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Сборка без DATABASE_URL: проверяем режим встроенной PGlite (schema-бутстрап не нужен на этапе build).
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Smoke smoke (PGlite + API)
+        run: |
+          set -euo pipefail
+          npm start -- -p 3100 &
+          server=$!
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          node -e "const h=require('/tmp/health.json'); if(!h.ok||h.mode!=='embedded') {console.error('health check failed',h); process.exit(1)}"
+          curl -fsS http://127.0.0.1:3100/api/registry > /tmp/registry.json
+          node -e "const d=require('/tmp/registry.json'); if(!Array.isArray(d.repos)) process.exit(1); console.log('repos:', d.repos.length)"
+          kill $server

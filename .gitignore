@@ -1,0 +1,30 @@
+# зависимости
+node_modules/
+.pnp
+.pnp.*
+
+# сборка Next.js
+.next/
+out/
+build/
+dist/
+
+# встроенная база (PGlite) — локальные данные, не коммитим
+.data/
+
+# окружение и секреты
+.env
+.env.*
+!.env.example
+
+# служебные файлы
+*.log
+npm-debug.log*
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+
+# кэши инструментов
+.eslintcache
+.turbo/
+coverage/

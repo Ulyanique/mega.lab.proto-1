@@ -27,7 +27,9 @@ export default function NodeEditor() {
   const [menu, setMenu] = useState<{ sx: number; sy: number; gx: number; gy: number } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
-  viewRef.current = view;
+  useEffect(() => {
+    viewRef.current = view;
+  });
 
   const toGraph = (cx: number, cy: number) => {
     const r = wrap.current!.getBoundingClientRect();

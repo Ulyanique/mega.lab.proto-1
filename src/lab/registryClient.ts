@@ -18,6 +18,8 @@ export interface RepoRow {
   scoreParts: Record<string, number>;
   lastCommit: string | null;
   itemCount: number;
+  contentHash: string | null;
+  lastDiff: { added: number; removed: number; changed: number; total: number } | null;
   ignored: boolean;
   firstSeenAt: string;
 }
@@ -54,6 +56,8 @@ export interface RegistryData {
   runs: RunRow[];
   providers: ProviderRow[];
   syncing: boolean;
+  /** postgres — задан DATABASE_URL, embedded — встроенная PGlite. */
+  mode?: "postgres" | "embedded";
 }
 
 interface RS {
@@ -65,6 +69,8 @@ interface RS {
   pin: (capability: string, repo: string | null) => Promise<void>;
   markSeen: () => void;
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let autoTried = false;
 
@@ -86,13 +92,19 @@ export const useRegistry = create<RS>((set, get) => ({
     }
   },
   sync: async () => {
+    if (get().busy) return;
     set({ busy: true });
     try {
-      await fetch("/api/registry/sync", { method: "POST" });
+      // Не держим соединение на всю синхронизацию (до 120 с): ставим в очередь и опрашиваем статус.
+      await fetch("/api/registry/sync?wait=0", { method: "POST" });
+      for (let i = 0; i < 90; i++) {
+        await sleep(2000);
+        await get().load();
+        if (!get().data?.syncing) break;
+      }
     } catch {
-      /* ignore */
+      /* офлайн */
     }
-    await get().load();
     refreshLists();
     set({ busy: false });
   },

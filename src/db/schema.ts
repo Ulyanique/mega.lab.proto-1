@@ -30,6 +30,10 @@ export const repos = pgTable("repos", {
   lastCommit: text("last_commit"),
   lastCommitAt: timestamp("last_commit_at", { withTimezone: true }),
   itemCount: integer("item_count").notNull().default(0),
+  /** Отпечаток содержимого контрактных файлов (детали/материалы) — чтобы ловить изменения между синками. */
+  contentHash: text("content_hash"),
+  /** Что именно изменилось в контенте при последнем синке: { added, removed, changed, total }. */
+  lastDiff: jsonb("last_diff").$type<{ added: number; removed: number; changed: number; total: number }>(),
   ignored: boolean("ignored").notNull().default(false),
   enrichedPushedAt: timestamp("enriched_pushed_at", { withTimezone: true }),
   ingestedPushedAt: timestamp("ingested_pushed_at", { withTimezone: true }),

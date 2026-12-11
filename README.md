@@ -5,7 +5,7 @@
 ## Как это устроено
 1. **Реестр** (`src/lib/registry`). Раз в 30 минут (и по кнопке, и по вебхуку `POST /api/webhooks/github`) забирает список репозиториев,
    классифицирует их (`parts`, `materials`, `fx`, `worlds`, …), определяет стек (`package.json`, `Cargo.toml`), пишет ленту «новое/обновлено»,
-   ингестит каталоги образцов (детали `part/1`, материалы `material/1`) в PostgreSQL и **оценивает** каждый репозиторий как поставщика
+   ингестит каталоги образцов (детали `part/1`, материалы `material/1`) в PostgreSQL (или во встроенную PGlite) и **оценивает** каждый репозиторий как поставщика
    (свежесть · поколение proto-N · объём · покрытие каталога · совместимость стека). Лучший поставщик выбирается сам, его можно закрепить вручную.
 2. **Контракты** (`src/lab/contracts.ts`). Репозитории на разных стеках совместимы, если их вывод описывается контрактом: `part/1`, `mesh/1`, `tex/1`,
    `material/1`, `fx/1`, `scene/1`, `graph/1`, `world/1`.
@@ -21,7 +21,54 @@
   двойной клик по связи — удалить, выбранный узел материала → «→ в игру».
 - Игра: WASD, Shift, Space, `F` полёт, `E` костёр, `1/2/3` погода, `T` скорость времени.
 
+## Быстрый старт
+```bash
+npm install
+npm run dev        # http://localhost:3000
+```
+База не обязательна: без `DATABASE_URL` поднимается встроенный PostgreSQL (PGlite, WASM) в `.data/pglite`,
+схема создаётся автоматически. Режим встроенной базы — для разработки и демо: файл рассчитан на один процесс,
+для нескольких инстансов или общей работы задайте `DATABASE_URL`. Для продакшена — обычный Postgres:
+
+```bash
+cp .env.example .env.local        # и вписать DATABASE_URL
+npm run db:push                   # либо положиться на автобутстрап схемы при старте
+npm run build && npm start
+```
+
 ## Настройка
-`DATABASE_URL` — PostgreSQL. Необязательно: `GITHUB_TOKEN` (лимит API), `GITHUB_WEBHOOK_SECRET`, `LAB_SYNC_INTERVAL_MIN`, `LAB_GITHUB_OWNER`.
+| Переменная | Назначение |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL. Не задана — встроенная PGlite (`.data/pglite`). |
+| `LAB_PGLITE_DIR` | Каталог встроенной базы. |
+| `GITHUB_TOKEN` | Лимит REST API: 60 → 5000 запросов/час. |
+| `GITHUB_WEBHOOK_SECRET` | Проверка `X-Hub-Signature-256` для `POST /api/webhooks/github`. |
+| `LAB_SYNC_INTERVAL_MIN` | Интервал автосинхронизации реестра (по умолчанию 30, `0` — вручную). |
+| `LAB_SYNC_ON_BOOT` | `0` — не синхронизировать при старте (CI, демо без сети). |
+| `LAB_GITHUB_OWNER` | Владелец репозиториев (по умолчанию `Ulyanique`). |
+
+## API
+- `GET /api/health` — режим хранилища, доступность базы, объёмы, последний синк. `503`, если база недоступна.
+- `GET /api/registry` — репозитории, лента, прогоны, лучшие поставщики по контрактам.
+- `GET /api/registry/sync` — идёт ли синхронизация; `POST /api/registry/sync` — запустить
+  (`?wait=0` — не держать соединение, `?force=1` — перечитать каталоги, даже если `pushed_at` не менялся).
+- `GET /api/catalog?kind=part|material[&id=]` — образцы от лучшего поставщика.
+- `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства.
+- `POST /api/registry/pin` — закрепить/открепить поставщика контракта.
+
+## Разработка
+```bash
+npm run check      # typecheck + eslint
+npm run build      # production-сборка
+```
+Реестр сравнивает содержимое контрактных файлов между синками (`repos.content_hash`, `repos.last_diff`)
+и пишет в ленту событие `changed` — видно, *что именно* изменилось, а не только `pushed_at`.
+
+## Если сеть за прокси
+`raw.githubusercontent.com` может быть недоступен (корпоративный фильтр) — реестр автоматически читает контент через
+GitHub Contents API. Для перехватывающего TLS-прокси задайте `NODE_EXTRA_CA_CERTS=/path/to/ca.crt`.
+
+CI (typecheck · lint · build · smoke на встроенной PGlite) лежит в [docs/ci.yml](./docs/ci.yml) —
+скопируйте в `.github/workflows/ci.yml`, если у токена есть право `workflows`.
 
 Планы и нереализованное — в [ROADMAP.md](./ROADMAP.md).

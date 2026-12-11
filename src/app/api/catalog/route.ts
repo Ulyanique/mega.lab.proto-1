@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { catalogItems, repos } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 
@@ -13,6 +13,7 @@ export async function GET(req: Request) {
   const kind = url.searchParams.get("kind") ?? "part";
   const id = url.searchParams.get("id");
   try {
+    await ensureSchema();
     const repoRows = await db.select({ name: repos.name, score: repos.score }).from(repos);
     const score = new Map(repoRows.map((r) => [r.name, r.score]));
     if (id) {

@@ -41,7 +41,10 @@ export function Menu({
 export function useResize<T extends HTMLElement>(cb: (w: number, h: number) => void) {
   const ref = useRef<T>(null);
   const cbr = useRef(cb);
-  cbr.current = cb;
+  // держим актуальный колбэк без пересоздания ResizeObserver
+  useEffect(() => {
+    cbr.current = cb;
+  });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

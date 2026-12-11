@@ -16,7 +16,9 @@ export default function GamePanel(_props: { panelId?: string }) {
   const [cfg, setCfg] = useState(false);
   const published = useLab((s) => s.published);
   const optsRef = useRef(opts);
-  optsRef.current = opts;
+  useEffect(() => {
+    optsRef.current = opts;
+  });
 
   useEffect(() => {
     const el = host.current!;

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LayoutView, PANELS } from "./Dock";
 import { Menu, ago } from "./ui";
 import { PANEL_META, PRESETS, allTabs, findPanel, validLayout, type PanelKind } from "@/lab/layout";
@@ -30,7 +30,7 @@ export default function Shell() {
     return () => clearInterval(t);
   }, []);
 
-  const loadSaved = async () => {
+  const loadSaved = useCallback(async () => {
     try {
       const r = await fetch("/api/workspaces");
       const j = (await r.json()) as { items?: { name: string }[] };
@@ -38,10 +38,10 @@ export default function Shell() {
     } catch {
       /* ignore */
     }
-  };
-  useEffect(() => {
-    loadSaved();
   }, []);
+  useEffect(() => {
+    void loadSaved();
+  }, [loadSaved]);
 
   const saveWorkspace = async (nameIn?: string) => {
     const st = useLab.getState();

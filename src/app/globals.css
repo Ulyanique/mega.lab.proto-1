@@ -275,6 +275,10 @@ table.t tr:hover td {
   color: var(--ok);
   border-color: #7bd88f55;
 }
+.chip.acc {
+  color: #7bb8ff;
+  border-color: #7bb8ff55;
+}
 
 .crosshair {
   position: absolute;

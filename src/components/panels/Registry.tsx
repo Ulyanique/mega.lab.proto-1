@@ -42,6 +42,7 @@ export default function Registry(_props: { panelId?: string }) {
         <div className="flex-1" />
         <span className="dim truncate">
           {last ? `${last.status === "ok" ? "ok" : last.status} · ${ago(last.finishedAt ?? last.startedAt)} · ${last.trigger}${last.rateRemaining != null ? ` · API ${last.rateRemaining}` : ""}` : "ещё не синхронизировано"}
+          {data?.mode === "embedded" && <span title="DATABASE_URL не задан: встроенная PGlite в .data/pglite"> · embedded</span>}
         </span>
         <button onClick={() => sync()} disabled={busy}>
           {busy ? "…" : "sync"}
@@ -92,8 +93,12 @@ export default function Registry(_props: { panelId?: string }) {
           {!data?.events.length && <Empty>Пока нет событий. После синхронизации здесь появятся новые и обновлённые репозитории.</Empty>}
           {data?.events.map((e) => (
             <div key={e.id} className="flex gap-3 px-3 py-[3px] hover:bg-[#131317]">
-              <span className={`chip ${e.type === "added" ? "ok" : "hot"}`} style={{ width: 62, textAlign: "center" }}>
-                {e.type === "added" ? "новый" : "обновл."}
+              <span
+                className={`chip ${e.type === "added" ? "ok" : e.type === "changed" ? "acc" : "hot"}`}
+                style={{ width: 70, textAlign: "center" }}
+                title={e.type === "changed" ? "изменилось содержимое контрактных файлов" : undefined}
+              >
+                {e.type === "added" ? "новый" : e.type === "changed" ? "контент" : "обновл."}
               </span>
               <span style={{ width: 190 }} className="truncate">
                 {e.repo}
@@ -214,6 +219,12 @@ function RepoRowView({ r, open, toggle, maxScore, fresh }: { r: RepoRow; open: b
               <div className="dim">
                 оценка: {Object.entries(r.scoreParts).map(([k, v]) => `${k} ${v}`).join(" · ")} · размер {r.size} КБ{r.itemCount ? ` · образцов ${r.itemCount}` : ""}
               </div>
+              {r.lastDiff && (
+                <div className="dim">
+                  последний дифф контента: <span style={{ color: "var(--ok)" }}>+{r.lastDiff.added}</span>{" "}
+                  <span style={{ color: "var(--err)" }}>−{r.lastDiff.removed}</span> ~{r.lastDiff.changed} · всего {r.lastDiff.total}
+                </div>
+              )}
               <a href={r.htmlUrl} target="_blank" rel="noreferrer" className="acc">
                 {r.htmlUrl} ↗
               </a>

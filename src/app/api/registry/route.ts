@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, dbMode, ensureSchema } from "@/db";
 import { providerPins, repoEvents, repos, syncRuns } from "@/db/schema";
 import { desc } from "drizzle-orm";
 import { isSyncing } from "@/lib/registry/sync";
@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    await ensureSchema();
     const [rows, events, runs, pins] = await Promise.all([
       db.select().from(repos).orderBy(desc(repos.score)),
       db.select().from(repoEvents).orderBy(desc(repoEvents.at)).limit(80),
@@ -35,8 +36,11 @@ export async function GET() {
         };
       })
       .sort((a, b) => a.capability.localeCompare(b.capability));
-    return Response.json({ repos: rows, events, runs, providers, syncing: isSyncing(), now: Date.now() });
+    return Response.json({ repos: rows, events, runs, providers, syncing: isSyncing(), mode: dbMode, now: Date.now() });
   } catch (e) {
-    return Response.json({ repos: [], events: [], runs: [], providers: [], syncing: false, error: String(e) }, { status: 200 });
+    return Response.json(
+      { repos: [], events: [], runs: [], providers: [], syncing: false, mode: dbMode, error: String(e) },
+      { status: 200 },
+    );
   }
 }
