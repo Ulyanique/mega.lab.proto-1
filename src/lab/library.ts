@@ -14,6 +14,7 @@ const lists = new Map<string, CatalogEntry[]>();
 const bodies = new Map<string, unknown>();
 const pending = new Set<string>();
 const listeners = new Set<() => void>();
+let cacheEpoch = 0;
 
 export function onLibraryChange(fn: () => void) {
   listeners.add(fn);
@@ -27,22 +28,30 @@ function emit() {
 }
 
 export function getList(kind: "part" | "material" | "table"): CatalogEntry[] | undefined {
-  if (!lists.has(kind) && !pending.has("list:" + kind)) {
-    pending.add("list:" + kind);
+  const requestKey = `${cacheEpoch}:list:${kind}`;
+  if (!lists.has(kind) && !pending.has(requestKey)) {
+    const epoch = cacheEpoch;
+    pending.add(requestKey);
     fetch(`/api/catalog?kind=${kind}`)
       .then((r) => r.json())
-      .then((j: { items?: CatalogEntry[] }) => lists.set(kind, j.items ?? []))
-      .catch(() => lists.set(kind, []))
+      .then((j: { items?: CatalogEntry[] }) => {
+        if (epoch === cacheEpoch) lists.set(kind, j.items ?? []);
+      })
+      .catch(() => {
+        if (epoch === cacheEpoch) lists.set(kind, []);
+      })
       .finally(() => {
-        pending.delete("list:" + kind);
-        emit();
+        pending.delete(requestKey);
+        if (epoch === cacheEpoch) emit();
       });
   }
   return lists.get(kind);
 }
 
 export function refreshLists() {
+  cacheEpoch++;
   lists.clear();
+  bodies.clear();
   emit();
 }
 
@@ -55,15 +64,21 @@ export function getBody<T = unknown>(kind: "part" | "material" | "table", id: st
     if (!tableList.some((item) => item.itemId === id)) return null;
   }
   if (bodies.has(k)) return bodies.get(k) as T | null;
-  if (!pending.has(k)) {
-    pending.add(k);
+  const requestKey = `${cacheEpoch}:${k}`;
+  if (!pending.has(requestKey)) {
+    const epoch = cacheEpoch;
+    pending.add(requestKey);
     fetch(`/api/catalog?kind=${kind}&id=${encodeURIComponent(id)}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { data?: unknown } | null) => bodies.set(k, j?.data ?? null))
-      .catch(() => bodies.set(k, null))
+      .then((j: { data?: unknown } | null) => {
+        if (epoch === cacheEpoch) bodies.set(k, j?.data ?? null);
+      })
+      .catch(() => {
+        if (epoch === cacheEpoch) bodies.set(k, null);
+      })
       .finally(() => {
-        pending.delete(k);
-        emit();
+        pending.delete(requestKey);
+        if (epoch === cacheEpoch) emit();
       });
   }
   return undefined;
