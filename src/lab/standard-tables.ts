@@ -19,6 +19,10 @@ const TABLES: Record<number, { id: string; columns: string[]; map: Record<string
   9: { id: "dowel_pin", columns: ["d", "c", "lmin", "lmax"], map: {
     d: "dowelPin.d", c: "dowelPin.chamfer", lmin: "dowelPin.minLength", lmax: "dowelPin.maxLength",
   } },
+  10: { id: "key_parallel", columns: ["b", "h", "c", "dmin", "dmax", "t1", "t2", "lmin", "lmax"], map: {
+    b: "keyParallel.b", h: "keyParallel.h", c: "keyParallel.chamfer", dmin: "keyParallel.dmin", dmax: "keyParallel.dmax",
+    t1: "keyParallel.t1", t2: "keyParallel.t2", lmin: "keyParallel.minLength", lmax: "keyParallel.maxLength",
+  } },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,6 +48,18 @@ function tableRow(raw: unknown, key: string, columns: readonly string[]): Record
   return result;
 }
 
+function consistent(family: number, overrides: PartStandardOverrides): boolean {
+  const size = overrides.size;
+  if (family === 0 || family === 1) return !!size && size.d !== undefined && size.P !== undefined && size.s !== undefined && size.k !== undefined && size.s > size.d;
+  if (family === 2) return !!size && size.d !== undefined && size.P !== undefined && size.s !== undefined && size.m !== undefined && size.s > size.d;
+  if (family === 3) return !!size?.w && size.w[0] < size.w[1];
+  if (family === 4) return !!size && size.d !== undefined && size.P !== undefined && size.dk !== undefined && size.ks !== undefined && size.sk !== undefined && size.dk > size.d && size.sk < size.dk;
+  if (family === 5) return !!overrides.bearing && overrides.bearing.d < overrides.bearing.D;
+  if (family === 9) return !!overrides.dowelPin && overrides.dowelPin.minLength <= overrides.dowelPin.maxLength;
+  if (family === 10) return !!overrides.keyParallel && overrides.keyParallel.dmin <= overrides.keyParallel.dmax && overrides.keyParallel.minLength <= overrides.keyParallel.maxLength;
+  return true;
+}
+
 /** Resolve one catalog-backed set of dimensions using only bounded, validated numeric table cells. */
 export function partStandardsFromTable(family: number, rowKey: string, load: TableBodyLoader): PartStandardResult {
   const spec = TABLES[family];
@@ -63,6 +79,9 @@ export function partStandardsFromTable(family: number, rowKey: string, load: Tab
     } else if (target.startsWith("dowelPin.")) {
       overrides.dowelPin ??= { d: 0, chamfer: 0, minLength: 0, maxLength: 0 };
       overrides.dowelPin[target.slice("dowelPin.".length) as "d" | "chamfer" | "minLength" | "maxLength"] = value;
+    } else if (target.startsWith("keyParallel.")) {
+      overrides.keyParallel ??= { b: 0, h: 0, chamfer: 0, dmin: 0, dmax: 0, t1: 0, t2: 0, minLength: 0, maxLength: 0 };
+      overrides.keyParallel[target.slice("keyParallel.".length) as "b" | "h" | "chamfer" | "dmin" | "dmax" | "t1" | "t2" | "minLength" | "maxLength"] = value;
     } else if (target.startsWith("w")) {
       overrides.size ??= {};
       const tuple = [...(overrides.size.w ?? [0, 0, 0])] as [number, number, number];
@@ -73,5 +92,6 @@ export function partStandardsFromTable(family: number, rowKey: string, load: Tab
       (overrides.size as Record<string, number>)[target] = value;
     }
   }
+  if (!consistent(family, overrides)) return { status: "invalid", tableId: spec.id };
   return { status: "ready", tableId: spec.id, overrides };
 }

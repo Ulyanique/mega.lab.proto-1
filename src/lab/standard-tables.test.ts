@@ -11,6 +11,7 @@ const tables: Record<string, unknown> = {
   socket_head: { cols: ["d", "P", "dk", "k", "s"], rows: { M8: [8, 1.25, 13, 8, 6] } },
   dgbb: { cols: ["d", "D", "B"], rows: { "6204": [20, 47, 14] } },
   dowel_pin: { cols: ["d", "c", "lmin", "lmax"], rows: { "6": [6, 1.2, 12, 60] } },
+  key_parallel: { cols: ["b", "h", "c", "dmin", "dmax", "t1", "t2", "lmin", "lmax"], rows: { "8×7": [8, 7, 0.3, 22, 30, 4, 3.3, 18, 90] } },
 };
 
 test("part dimensions map validated standard table rows to the native part generator", () => {
@@ -35,6 +36,11 @@ test("part dimensions map validated standard table rows to the native part gener
   });
   assert.deepEqual(partStandardsFromTable(9, "6", load), {
     status: "ready", tableId: "dowel_pin", overrides: { dowelPin: { d: 6, chamfer: 1.2, minLength: 12, maxLength: 60 } },
+  });
+  assert.deepEqual(partStandardsFromTable(10, "8×7", load), {
+    status: "ready", tableId: "key_parallel", overrides: {
+      keyParallel: { b: 8, h: 7, chamfer: 0.3, dmin: 22, dmax: 30, t1: 4, t2: 3.3, minLength: 18, maxLength: 90 },
+    },
   });
 });
 
@@ -67,6 +73,14 @@ test("checked-in standard tables feed real catalog dimensions into native meshes
   const pinMesh = buildPart({ family: 9, size: 3, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, pin.overrides);
   assert.match(String(pinMesh.name), /Ø6×40/);
   assert.ok([...pinMesh.pos].every(Number.isFinite));
+
+  const key = partStandardsFromTable(10, "8×7", read);
+  assert.equal(key.status, "ready");
+  if (key.status !== "ready") return;
+  assert.deepEqual(key.overrides.keyParallel, { b: 8, h: 7, chamfer: 0.3, dmin: 22, dmax: 30, t1: 4, t2: 3.3, minLength: 18, maxLength: 90 });
+  const keyMesh = buildPart({ family: 10, size: 5, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, key.overrides);
+  assert.match(String(keyMesh.name), /ISO 773 8×7×40/);
+  assert.ok([...keyMesh.pos].every(Number.isFinite));
 });
 
 test("table lookup exposes loading, absent, invalid, and unsupported cases without trusting bad values", () => {
@@ -78,5 +92,12 @@ test("table lookup exposes loading, absent, invalid, and unsupported cases witho
   assert.deepEqual(partStandardsFromTable(0, "M8", () => ({ cols: ["d", "P", "s_iso", "k"], rows: { M8: [8, 0.000001, 13, 5.3] } })), {
     status: "invalid", tableId: "hex_bolt",
   });
+  assert.deepEqual(partStandardsFromTable(9, "6", () => ({ cols: ["d", "c", "lmin", "lmax"], rows: { "6": [6, 0.3, 60, 12] } })), {
+    status: "invalid", tableId: "dowel_pin",
+  });
+  assert.deepEqual(partStandardsFromTable(10, "8×7", () => ({
+    cols: ["b", "h", "c", "dmin", "dmax", "t1", "t2", "lmin", "lmax"],
+    rows: { "8×7": [8, 7, 0.3, 22, 30, 4, 3.3, 90, 18] },
+  })), { status: "invalid", tableId: "key_parallel" });
   assert.deepEqual(partStandardsFromTable(7, "M8", () => null), { status: "not-applicable" });
 });

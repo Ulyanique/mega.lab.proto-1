@@ -218,6 +218,7 @@ export interface PartStandardOverrides {
   size?: Partial<Sz>;
   bearing?: { n: string; d: number; D: number; B: number };
   dowelPin?: { d: number; chamfer: number; minLength: number; maxLength: number };
+  keyParallel?: { b: number; h: number; chamfer: number; dmin: number; dmax: number; t1: number; t2: number; minLength: number; maxLength: number };
 }
 export const SIZES: Sz[] = [
   { n: "M3", d: 3, P: 0.5, s: 5.5, k: 2, m: 2.4, dk: 5.5, ks: 3, sk: 2.5, w: [3.2, 7, 0.5] },
@@ -249,6 +250,8 @@ export const BEARINGS: { n: string; d: number; D: number; B: number }[] = [
 
 export const GEAR_MODULES = [0.5, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5];
 
+export const KEY_SIZES = ["2×2", "3×3", "4×4", "5×5", "6×6", "8×7", "10×8", "12×8", "14×9", "16×10", "18×11", "20×12", "22×14", "25×14", "28×16"];
+
 export const PART_FAMILIES = [
   "ISO 4014 · болт, шестигранная головка",
   "ISO 4017 · болт, резьба до головки",
@@ -260,6 +263,7 @@ export const PART_FAMILIES = [
   "Пружина сжатия",
   "O-ring",
   "Штифт цилиндрический ISO 2338",
+  "Шпонка призматическая ISO 773",
 ];
 
 /** Соответствие id из каталога репозиториев нативному генератору. */
@@ -276,6 +280,7 @@ export function nativeFamilyFor(id: string): { family: number; exact: boolean } 
   if (/gear|iso53|iso54/.test(s)) return { family: 6, exact: true };
   if (/spring/.test(s)) return { family: 7, exact: true };
   if (/dowel_pin|iso2338|din7/.test(s)) return { family: 9, exact: true };
+  if (/key_parallel|iso773|din6885/.test(s)) return { family: 10, exact: true };
   if (/oring|o_ring/.test(s)) return { family: 8, exact: true };
   return null;
 }
@@ -315,6 +320,14 @@ export function buildPart(p: PartParams, standards: PartStandardOverrides = {}):
     case 9: {
       const pin = standards.dowelPin ?? { d: sz.d, chamfer: Math.min(0.5, sz.d * 0.08), minLength: sz.d, maxLength: 200 };
       return dowelPin(pin.d, p.length, pin.chamfer, pin.minLength, pin.maxLength);
+    }
+    case 10: {
+      const keySize = KEY_SIZES[Math.max(0, Math.min(KEY_SIZES.length - 1, Math.round(p.size)))];
+      const [defaultB, defaultH] = keySize.split("×").map(Number);
+      const key = standards.keyParallel ?? {
+        b: defaultB, h: defaultH, chamfer: 0.2, dmin: 0, dmax: 500, t1: defaultH / 2, t2: defaultH / 2, minLength: 5, maxLength: 200,
+      };
+      return parallelKey(keySize, key, p.length);
     }
     default:
       return oring(sz.d * 2, Math.max(1.5, sz.d * 0.2));
@@ -379,6 +392,32 @@ function dowelPin(d: number, requestedLength: number, chamfer: number, minLength
   const mb = new MB();
   lathe(mb, [[0, 0], [radius - c, 0], [radius, c], [radius, length - c], [radius - c, length], [0, length]], 48);
   return mb.finish(`ISO 2338 Ø${d}×${Math.round(length)}`);
+}
+
+function parallelKey(
+  sizeName: string,
+  key: NonNullable<PartStandardOverrides["keyParallel"]>,
+  requestedLength: number,
+): MeshData {
+  const length = Math.max(key.minLength, Math.min(key.maxLength, requestedLength));
+  const bevel = Math.max(0, Math.min(key.chamfer, key.b * 0.25, key.h * 0.25, length * 0.1));
+  const outline: [number, number][] = [
+    [-key.b / 2, 0], [key.b / 2, 0], [key.b / 2, key.h - bevel],
+    [key.b / 2 - bevel, key.h], [-key.b / 2 + bevel, key.h], [-key.b / 2, key.h - bevel],
+  ];
+  const mb = new MB();
+  const front = outline.map(([x, z]) => mb.vert(x, 0, z));
+  const back = outline.map(([x, z]) => mb.vert(x, length, z));
+  for (let i = 1; i < outline.length - 1; i++) {
+    mb.tri(front[0], front[i], front[i + 1]);
+    mb.tri(back[0], back[i + 1], back[i]);
+  }
+  for (let i = 0; i < outline.length; i++) {
+    const next = (i + 1) % outline.length;
+    mb.tri(front[i], back[i], back[next]);
+    mb.tri(front[i], back[next], front[next]);
+  }
+  return mb.finish(`ISO 773 ${sizeName}×${Math.round(length)} · вал ${key.dmin}–${key.dmax} мм`);
 }
 
 function sphereAt(mb: MB, c: [number, number, number], r: number) {
