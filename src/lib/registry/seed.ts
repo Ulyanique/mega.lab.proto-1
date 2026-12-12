@@ -2,7 +2,7 @@
  * Офлайн-снимок каталога (`seed.json`): образцы, вручную собранные из репозиториев Ulyanique.
  *
  * Зачем: свежий клон без сети (или с исчерпанным лимитом GitHub API) должен открывать
- * библиотеку, граф и игру с настоящими деталями и материалами, а не с пустым каталогом.
+ * библиотеку, граф и игру с настоящими деталями, материалами и таблицами стандартов, а не с пустым каталогом.
  * Снимок обновляется командой `npm run seed:catalog` (см. scripts/fetch-catalog.mjs).
  */
 import { sql } from "drizzle-orm";
@@ -13,7 +13,7 @@ import seed from "./seed.json";
 
 export interface SeedItem {
   repo: string;
-  kind: "part" | "material";
+  kind: "part" | "material" | "table";
   itemId: string;
   name: string;
   category: string | null;
@@ -23,7 +23,7 @@ export interface SeedItem {
 
 export interface SeedFile {
   takenAt: string;
-  sources: { repo: string; kind: string; items: number }[];
+  sources: { repo: string; kind: string; items: number; revision?: string }[];
   items: SeedItem[];
 }
 

@@ -1,51 +1,42 @@
-/**
- * Оценка репозитория как поставщика (свежесть · поколение proto-N · объём · покрытие · стек).
- */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { repos } from "@/db/schema";
+import { catalogItems, repos } from "@/db/schema";
+import { benchmarkCatalog, MAX_BENCHMARK_SAMPLES, type CatalogBenchmark } from "./benchmark";
+import { calculateScore } from "./score-model";
 
-/**
- * Оценка репозитория как поставщика. Складывается из:
- *  свежесть (до 30) + «поколение» внутри семейства proto-N (до 25) +
- *  объём (до 15) + покрытие каталога (до 20) + техническая совместимость (до 10).
- */
+export { calculateScore } from "./score-model";
+
 export async function rescore() {
   const rows = await db.select().from(repos);
   const maxIter = new Map<string, number>();
-  for (const r of rows) {
-    if (r.iteration !== null) maxIter.set(r.family, Math.max(maxIter.get(r.family) ?? 0, r.iteration));
+  for (const row of rows) {
+    if (row.iteration !== null) maxIter.set(row.family, Math.max(maxIter.get(row.family) ?? 0, row.iteration));
   }
+
   const now = Date.now();
   const pending: { name: string; score: number; parts: Record<string, number> }[] = [];
-  for (const r of rows) {
-    const days = r.pushedAt ? (now - r.pushedAt.getTime()) / 86400000 : 400;
-    const fresh = 30 * Math.exp(-Math.max(0, days) / 45);
-    const mi = maxIter.get(r.family) ?? 0;
-    const gen = r.iteration !== null && mi > 0 ? 25 * (r.iteration / mi) : r.iteration === null ? 8 : 0;
-    const volume = Math.min(15, Math.log10(Math.max(10, r.size)) * 3.5);
-    const coverage = Math.min(20, r.itemCount * 0.5);
-    const tech = (r.stack.includes("ts") ? 4 : 0) + (r.stack.includes("three") ? 3 : 0) + (r.stack.includes("vite") ? 1 : 0) + (r.stack.includes("rust") ? 2 : 0);
-    const parts = {
-      fresh: round1(fresh),
-      generation: round1(gen),
-      volume: round1(volume),
-      coverage: round1(coverage),
-      tech: round1(Math.min(10, tech)),
-    };
-    const score = round1(Object.values(parts).reduce((a, b) => a + b, 0));
-    pending.push({ name: r.name, score: r.ignored ? 0 : score, parts });
+  for (const row of rows) {
+    let benchmark: CatalogBenchmark | null = null;
+    if (row.kind === "parts" || row.kind === "materials") {
+      const kind = row.kind === "parts" ? "part" : "material";
+      const sample = await db
+        .select({ itemId: catalogItems.itemId, kind: catalogItems.kind, data: catalogItems.data })
+        .from(catalogItems)
+        .where(and(eq(catalogItems.repo, row.name), eq(catalogItems.kind, kind)))
+        .orderBy(catalogItems.itemId)
+        .limit(MAX_BENCHMARK_SAMPLES);
+      benchmark = benchmarkCatalog(row.kind, sample);
+    }
+    const result = calculateScore(row, maxIter.get(row.family) ?? 0, now, benchmark);
+    pending.push({ name: row.name, score: result.score, parts: result.parts });
   }
-  // записи обновляем пачками, а не по одной — при 200+ репозиториях это заметно быстрее
+
+  // Записи обновляем пачками, а не по одной — при 200+ репозиториях это заметно быстрее.
   for (let i = 0; i < pending.length; i += 50) {
     await Promise.all(
-      pending.slice(i, i + 50).map((p) =>
-        db.update(repos).set({ score: p.score, scoreParts: p.parts }).where(eq(repos.name, p.name)),
+      pending.slice(i, i + 50).map((item) =>
+        db.update(repos).set({ score: item.score, scoreParts: item.parts }).where(eq(repos.name, item.name)),
       ),
     );
   }
-}
-
-function round1(n: number) {
-  return Math.round(n * 10) / 10;
 }

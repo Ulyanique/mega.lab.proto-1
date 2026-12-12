@@ -1,7 +1,7 @@
 /**
  * Нативный генератор ISO-деталей (контракт part/1 → mesh/1).
  * Единицы — миллиметры, ось детали — Y (голова сверху, стержень вниз).
- * Размеры сверены с таблицами каталога parts.lab.proto-4 (hex_bolt, hex_nut, washers, socket_head, dgbb).
+ * Размеры берутся из таблиц каталога parts.lab.proto-4 (крепёж, dgbb, dowel_pin, key_parallel, thrust_ball) с локальной проверкой.
  */
 import type { MeshData } from "./types";
 
@@ -213,6 +213,14 @@ interface Sz {
   n: string; d: number; P: number; s: number; k: number; m: number; dk: number; ks: number; sk: number;
   w: [number, number, number];
 }
+
+export interface PartStandardOverrides {
+  size?: Partial<Sz>;
+  bearing?: { n: string; d: number; D: number; B: number };
+  dowelPin?: { d: number; chamfer: number; minLength: number; maxLength: number };
+  keyParallel?: { b: number; h: number; chamfer: number; dmin: number; dmax: number; t1: number; t2: number; minLength: number; maxLength: number };
+  thrustBearing?: { n: string; d: number; D: number; T: number; rs: number };
+}
 export const SIZES: Sz[] = [
   { n: "M3", d: 3, P: 0.5, s: 5.5, k: 2, m: 2.4, dk: 5.5, ks: 3, sk: 2.5, w: [3.2, 7, 0.5] },
   { n: "M4", d: 4, P: 0.7, s: 7, k: 2.8, m: 3.2, dk: 7, ks: 4, sk: 3, w: [4.3, 9, 0.8] },
@@ -241,7 +249,11 @@ export const BEARINGS: { n: string; d: number; D: number; B: number }[] = [
   { n: "6306", d: 30, D: 72, B: 19 },
 ];
 
+export const THRUST_BEARING_SIZES = ["51100", "51101", "51102", "51103", "51104", "51105", "51106", "51107", "51108", "51109", "51110", "51200", "51201", "51202", "51203", "51204", "51205", "51206", "51207", "51208", "51209", "51210"];
+
 export const GEAR_MODULES = [0.5, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5];
+
+export const KEY_SIZES = ["2×2", "3×3", "4×4", "5×5", "6×6", "8×7", "10×8", "12×8", "14×9", "16×10", "18×11", "20×12", "22×14", "25×14", "28×16"];
 
 export const PART_FAMILIES = [
   "ISO 4014 · болт, шестигранная головка",
@@ -253,6 +265,9 @@ export const PART_FAMILIES = [
   "ISO 53 · цилиндрическое зубчатое колесо",
   "Пружина сжатия",
   "O-ring",
+  "Штифт цилиндрический ISO 2338",
+  "Шпонка призматическая ISO 773",
+  "Подшипник упорный ISO 104",
 ];
 
 /** Соответствие id из каталога репозиториев нативному генератору. */
@@ -264,9 +279,13 @@ export function nativeFamilyFor(id: string): { family: number; exact: boolean } 
   if (/iso7089|iso7090|iso7093|din125/.test(s)) return { family: 3, exact: /7089/.test(s) };
   if (/iso4762|din912/.test(s)) return { family: 4, exact: true };
   if (/iso7380|iso10642|din7991|iso7040/.test(s)) return { family: /7040/.test(s) ? 2 : 4, exact: false };
-  if (/iso15|dgbb|brg_6000|bearing_dgbb/.test(s) && !/cage|ring|seal|shield|inner|outer|nu/.test(s)) return { family: 5, exact: true };
+  const bearingSubpart = /(?:^|[_./-])(?:cage|ring|seal|shield|inner|outer|nu)(?:$|[_./-])/.test(s);
+  if (/iso15|dgbb|brg_6000|bearing_dgbb/.test(s) && !bearingSubpart) return { family: 5, exact: true };
   if (/gear|iso53|iso54/.test(s)) return { family: 6, exact: true };
   if (/spring/.test(s)) return { family: 7, exact: true };
+  if (/dowel_pin|iso2338|din7/.test(s)) return { family: 9, exact: true };
+  if (/key_parallel|iso773|din6885/.test(s)) return { family: 10, exact: true };
+  if (/bearing_thrust|thrust_ball/.test(s)) return { family: 11, exact: true };
   if (/oring|o_ring/.test(s)) return { family: 8, exact: true };
   return null;
 }
@@ -283,8 +302,9 @@ export interface PartParams {
   width: number;
 }
 
-export function buildPart(p: PartParams): MeshData {
-  const sz = SIZES[Math.max(0, Math.min(SIZES.length - 1, Math.round(p.size)))];
+export function buildPart(p: PartParams, standards: PartStandardOverrides = {}): MeshData {
+  const baseSize = SIZES[Math.max(0, Math.min(SIZES.length - 1, Math.round(p.size)))];
+  const sz: Sz = { ...baseSize, ...standards.size, w: standards.size?.w ?? baseSize.w };
   switch (Math.round(p.family)) {
     case 0:
       return hexBolt(sz, p.length, false);
@@ -297,11 +317,25 @@ export function buildPart(p: PartParams): MeshData {
     case 4:
       return socketScrew(sz, p.length);
     case 5:
-      return bearing(BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(p.bearing)))]);
+      return bearing(standards.bearing ?? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(p.bearing)))]);
     case 6:
       return spurGear(GEAR_MODULES[Math.max(0, Math.min(GEAR_MODULES.length - 1, Math.round(p.module)))], Math.round(p.teeth), p.width);
     case 7:
       return spring(sz.d * 1.5, Math.max(0.5, sz.d * 0.12), 8, p.length);
+    case 9: {
+      const pin = standards.dowelPin ?? { d: sz.d, chamfer: Math.min(0.5, sz.d * 0.08), minLength: sz.d, maxLength: 200 };
+      return dowelPin(pin.d, p.length, pin.chamfer, pin.minLength, pin.maxLength);
+    }
+    case 10: {
+      const keySize = KEY_SIZES[Math.max(0, Math.min(KEY_SIZES.length - 1, Math.round(p.size)))];
+      const [defaultB, defaultH] = keySize.split("×").map(Number);
+      const key = standards.keyParallel ?? {
+        b: defaultB, h: defaultH, chamfer: 0.2, dmin: 0, dmax: 500, t1: defaultH / 2, t2: defaultH / 2, minLength: 5, maxLength: 200,
+      };
+      return parallelKey(keySize, key, p.length);
+    }
+    case 11:
+      return thrustBearing(standards.thrustBearing ?? { n: "51104", d: 20, D: 35, T: 10, rs: 0.3 });
     default:
       return oring(sz.d * 2, Math.max(1.5, sz.d * 0.2));
   }
@@ -358,6 +392,41 @@ function socketScrew(sz: Sz, l: number): MeshData {
   return mb.finish(`ISO 4762 ${sz.n}×${Math.round(len)}`);
 }
 
+function dowelPin(d: number, requestedLength: number, chamfer: number, minLength: number, maxLength: number): MeshData {
+  const length = Math.max(minLength, Math.min(maxLength, requestedLength));
+  const radius = d / 2;
+  const c = Math.max(0, Math.min(chamfer, radius * 0.4, length * 0.1));
+  const mb = new MB();
+  lathe(mb, [[0, 0], [radius - c, 0], [radius, c], [radius, length - c], [radius - c, length], [0, length]], 48);
+  return mb.finish(`ISO 2338 Ø${d}×${Math.round(length)}`);
+}
+
+function parallelKey(
+  sizeName: string,
+  key: NonNullable<PartStandardOverrides["keyParallel"]>,
+  requestedLength: number,
+): MeshData {
+  const length = Math.max(key.minLength, Math.min(key.maxLength, requestedLength));
+  const bevel = Math.max(0, Math.min(key.chamfer, key.b * 0.25, key.h * 0.25, length * 0.1));
+  const outline: [number, number][] = [
+    [-key.b / 2, 0], [key.b / 2, 0], [key.b / 2, key.h - bevel],
+    [key.b / 2 - bevel, key.h], [-key.b / 2 + bevel, key.h], [-key.b / 2, key.h - bevel],
+  ];
+  const mb = new MB();
+  const front = outline.map(([x, z]) => mb.vert(x, 0, z));
+  const back = outline.map(([x, z]) => mb.vert(x, length, z));
+  for (let i = 1; i < outline.length - 1; i++) {
+    mb.tri(front[0], front[i], front[i + 1]);
+    mb.tri(back[0], back[i + 1], back[i]);
+  }
+  for (let i = 0; i < outline.length; i++) {
+    const next = (i + 1) % outline.length;
+    mb.tri(front[i], back[i], back[next]);
+    mb.tri(front[i], back[next], front[next]);
+  }
+  return mb.finish(`ISO 773 ${sizeName}×${Math.round(length)} · вал ${key.dmin}–${key.dmax} мм`);
+}
+
 function sphereAt(mb: MB, c: [number, number, number], r: number) {
   const prof: [number, number][] = [];
   for (let i = 0; i <= 12; i++) {
@@ -396,6 +465,23 @@ function bearing(b: { n: string; d: number; D: number; B: number }): MeshData {
     sphereAt(mb, [(dm / 2) * Math.cos(t), 0, (dm / 2) * Math.sin(t)], Dw / 2);
   }
   return mb.finish(`ISO 15 · ${b.n}`);
+}
+
+function thrustBearing(b: NonNullable<PartStandardOverrides["thrustBearing"]>): MeshData {
+  const mb = new MB();
+  const pitchDiameter = (b.d + b.D) / 2;
+  const pitchRadius = pitchDiameter / 2;
+  const ballDiameter = Math.max(0.2, Math.min((b.D - b.d) * 0.36, b.T * 0.45));
+  const half = b.T / 2;
+  const chamfer = Math.max(0, Math.min(b.rs, (b.D - b.d) * 0.05, b.T * 0.1));
+  lathe(mb, [[b.d / 2 + chamfer, 0], [pitchRadius, 0], [pitchRadius, half], [b.d / 2, half], [b.d / 2 + chamfer, 0]], 72);
+  lathe(mb, [[pitchRadius, half], [b.D / 2 - chamfer, half], [b.D / 2, b.T - chamfer], [b.D / 2 - chamfer, b.T], [pitchRadius, b.T]], 72);
+  const count = Math.max(6, Math.min(48, Math.floor((Math.PI * pitchDiameter) / (ballDiameter * 1.66) + 0.3)));
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * TAU;
+    sphereAt(mb, [pitchRadius * Math.cos(angle), half, pitchRadius * Math.sin(angle)], ballDiameter / 2);
+  }
+  return mb.finish(`ISO 104 ${b.n} · Ø${b.d}×Ø${b.D}×${b.T}`);
 }
 
 function inv(a: number) {

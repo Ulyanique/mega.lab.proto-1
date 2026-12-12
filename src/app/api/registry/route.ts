@@ -37,10 +37,10 @@ export async function GET() {
       })
       .sort((a, b) => a.capability.localeCompare(b.capability));
     return Response.json({ repos: rows, events, runs, providers, syncing: isSyncing(), mode: dbMode, now: Date.now() });
-  } catch (e) {
+  } catch {
     return Response.json(
-      { repos: [], events: [], runs: [], providers: [], syncing: false, mode: dbMode, error: String(e) },
-      { status: 200 },
+      { repos: [], events: [], runs: [], providers: [], syncing: false, mode: dbMode, error: "registry storage unavailable" },
+      { status: 503 },
     );
   }
 }

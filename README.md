@@ -6,7 +6,8 @@
 1. **Реестр** (`src/lib/registry`). Раз в 30 минут (и по кнопке, и по вебхуку `POST /api/webhooks/github`) забирает список репозиториев,
    классифицирует их (`parts`, `materials`, `fx`, `worlds`, …), определяет стек (`package.json`, `Cargo.toml`), пишет ленту «новое/обновлено»,
    ингестит каталоги образцов (детали `part/1`, материалы `material/1`) в PostgreSQL (или во встроенную PGlite) и **оценивает** каждый репозиторий как поставщика
-   (свежесть · поколение proto-N · объём · покрытие каталога · совместимость стека). Лучший поставщик выбирается сам, его можно закрепить вручную.
+   (свежесть · поколение proto-N · объём · покрытие каталога · совместимость стека; для каталогов деталей и материалов — smoke-проверка доверенного локального адаптера).
+   Код репозиториев-поставщиков не запускается. Лучший поставщик выбирается сам, его можно закрепить вручную.
 2. **Контракты** (`src/lab/contracts.ts`). Репозитории на разных стеках совместимы, если их вывод описывается контрактом: `part/1`, `mesh/1`, `tex/1`,
    `material/1`, `fx/1`, `scene/1`, `graph/1`, `world/1`.
 3. **Лаборатория** (`src/lab`, `src/components`). Типизированный граф узлов (генераторы → фильтры → PBR → геометрия → сцена → эффекты),
@@ -50,7 +51,8 @@ npm run build && npm start
 | `DATABASE_URL` | PostgreSQL. Не задана — встроенная PGlite (`.data/pglite`). |
 | `LAB_PGLITE_DIR` | Каталог встроенной базы. |
 | `GITHUB_TOKEN` | Лимит REST API: 60 → 5000 запросов/час. |
-| `GITHUB_WEBHOOK_SECRET` | Проверка `X-Hub-Signature-256` для `POST /api/webhooks/github`. |
+| `GITHUB_WEBHOOK_SECRET` | Проверка `X-Hub-Signature-256` для `POST /api/webhooks/github`; обязательна в production. |
+| `LAB_SYNC_SECRET` | Bearer-секрет для внешних cron-вызовов синхронизации; UI-запросы должны быть same-origin. |
 | `LAB_SYNC_INTERVAL_MIN` | Интервал автосинхронизации реестра (по умолчанию 30, `0` — вручную). |
 | `LAB_SYNC_ON_BOOT` | `0` — не синхронизировать при старте (CI, демо без сети). |
 | `LAB_GITHUB_OFFLINE` | `1` — не обращаться к GitHub: реестр из снимка, каталог из `seed.json`. |
@@ -63,25 +65,32 @@ npm run build && npm start
 
 ## API
 - `GET /api/health` — режим хранилища, доступность базы, объёмы, последний синк. `503`, если база недоступна.
+- `POST /api/webhooks/github` принимает только событие `push`, ограничивает тело 1 МБ и проверяет подпись; в production без `GITHUB_WEBHOOK_SECRET` возвращает `503`.
 - `GET /api/registry` — репозитории, лента, прогоны, лучшие поставщики по контрактам.
 - `GET /api/registry/sync` — идёт ли синхронизация; `POST /api/registry/sync` — запустить
   (`?wait=0` — не держать соединение, `?force=1` — перечитать каталоги, даже если `pushed_at` не менялся).
-- `GET /api/catalog?kind=part|material[&id=]` — образцы от лучшего поставщика.
-- `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства.
-- `POST /api/registry/pin` — закрепить/открепить поставщика контракта.
+  Для браузера требуется same-origin `Origin`; внешнему cron — `Authorization: Bearer <LAB_SYNC_SECRET>`.
+- `GET /api/catalog?kind=part|material|table[&id=]` — образцы и стандартные размерные таблицы от лучшего поставщика.
+- `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства; `PUT`/`DELETE` принимают только same-origin запросы.
+- `POST /api/registry/pin` — закрепить/открепить поставщика контракта (same-origin only).
+
+Same-origin проверки защищают браузерные операции от межсайтовой подделки запросов, но не являются пользовательской авторизацией.
 
 ## Разработка
 ```bash
 npm run check          # typecheck + eslint
+npm test               # unit tests (node:test via tsx)
 npm run build          # production-сборка
 npm run test:visual    # headless Chromium: скриншоты в .artifacts/visual (сервер должен быть запущен)
 npm run seed:catalog   # пересобрать офлайн-снимок каталога (src/lib/registry/seed.json)
 ```
 
+В `package.json` закреплён override `esbuild` для устаревшего loader-пути Drizzle Kit: он должен оставаться не ниже `0.25.12` (исправление GHSA-67mh-4wv8-2f99), пока upstream не уберёт уязвимую ветку.
+
 Правила разработки для людей и агентов — [AGENTS.md](./AGENTS.md): модульность, CI, визуальные тесты, работа с данными.
 
 Офлайн-режим (`LAB_GITHUB_OFFLINE=1`) вообще не ходит в сеть: реестр берётся из `snapshot.json`,
-каталог деталей и материалов — из `seed.json`, поэтому лаборатория открывается сразу после `npm ci && npm run dev`.
+каталог деталей, материалов и размерных таблиц — из `seed.json`, поэтому лаборатория открывается сразу после `npm ci && npm run dev`.
 Реестр сравнивает содержимое контрактных файлов между синками (`repos.content_hash`, `repos.last_diff`)
 и пишет в ленту событие `changed` — видно, *что именно* изменилось, а не только `pushed_at`.
 

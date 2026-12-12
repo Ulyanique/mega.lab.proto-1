@@ -133,25 +133,51 @@ export function movePanel(l: Layout, panelId: string, targetGroupId: string, zon
   return splitGroup(removed, targetGroupId, dir, ref, zone === "left" || zone === "top");
 }
 
+const MAX_LAYOUT_DEPTH = 32;
+const MAX_LAYOUT_NODES = 255;
+const MAX_PANELS = 256;
+const MAX_TABS_PER_GROUP = 64;
+const MAX_ID_LENGTH = 128;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH;
+}
+
+/** Validate persisted layouts before either storing them or hydrating the UI. */
 export function validLayout(l: unknown): l is Layout {
+  const seenIds = new Set<string>();
+  let nodeCount = 0;
+  let panelCount = 0;
+
+  const uniqueId = (value: unknown): value is string => {
+    if (!validId(value) || seenIds.has(value)) return false;
+    seenIds.add(value);
+    return true;
+  };
+
+  const check = (value: unknown, depth: number): value is Layout => {
+    if (!isRecord(value) || depth > MAX_LAYOUT_DEPTH || ++nodeCount > MAX_LAYOUT_NODES || !uniqueId(value.id)) return false;
+    if (value.t === "tabs") {
+      if (!Array.isArray(value.tabs) || value.tabs.length < 1 || value.tabs.length > MAX_TABS_PER_GROUP) return false;
+      const panelIds = new Set<string>();
+      for (const panel of value.tabs) {
+        if (!isRecord(panel) || !uniqueId(panel.id) || typeof panel.kind !== "string" || !Object.hasOwn(PANEL_META, panel.kind)) return false;
+        panelIds.add(panel.id);
+        if (++panelCount > MAX_PANELS) return false;
+      }
+      return typeof value.active === "string" && panelIds.has(value.active);
+    }
+    if (value.t !== "split" || (value.dir !== "row" && value.dir !== "col")) return false;
+    if (typeof value.ratio !== "number" || !Number.isFinite(value.ratio) || value.ratio <= 0 || value.ratio >= 1) return false;
+    return check(value.a, depth + 1) && check(value.b, depth + 1);
+  };
+
   try {
-    let ok = true;
-    const check = (n: unknown) => {
-      const x = n as Layout;
-      if (!x || (x.t !== "tabs" && x.t !== "split")) {
-        ok = false;
-        return;
-      }
-      if (x.t === "tabs") {
-        if (!Array.isArray(x.tabs) || !x.tabs.length) ok = false;
-        else x.tabs.forEach((t) => !(t.kind in PANEL_META) && (ok = false));
-      } else {
-        check(x.a);
-        check(x.b);
-      }
-    };
-    check(l);
-    return ok;
+    return check(l, 0);
   } catch {
     return false;
   }

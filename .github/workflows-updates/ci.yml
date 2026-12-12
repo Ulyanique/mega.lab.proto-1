@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
       # Сборка без DATABASE_URL: проверяем режим встроенной PGlite.
       - name: Build
         run: npm run build
@@ -55,15 +58,22 @@ jobs:
       - name: Seed catalog + API smoke
         run: |
           set -euo pipefail
-          curl -fsS -X POST 'http://127.0.0.1:3100/api/registry/sync?wait=1' | tee /tmp/sync.json
+          curl -fsS -X POST -H 'Origin: http://127.0.0.1:3100' 'http://127.0.0.1:3100/api/registry/sync?wait=1' | tee /tmp/sync.json
           node -e "const s=require('/tmp/sync.json'); if(!s.ok){console.error('sync failed',s);process.exit(1)}"
           curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=part' > /tmp/parts.json
           curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=material' > /tmp/mats.json
+          curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=table' > /tmp/tables.json
+          curl -fsS 'http://127.0.0.1:3100/api/registry' > /tmp/registry.json
           node -e "
             const p=require('/tmp/parts.json').items ?? [];
             const m=require('/tmp/mats.json').items ?? [];
-            console.log('parts', p.length, 'materials', m.length);
-            if (p.length + m.length === 0) { console.error('каталог пуст: seed.json не загрузился'); process.exit(1); }
+            const t=require('/tmp/tables.json').items ?? [];
+            const r=require('/tmp/registry.json').repos ?? [];
+            const partProvider=r.find(x=>x.name==='parts.lab.proto-4');
+            const materialProvider=r.find(x=>x.name==='mat.lab.proto-1');
+            console.log('parts', p.length, 'materials', m.length, 'tables', t.length);
+            if (p.length + m.length === 0 || t.length < 10) { console.error('catalog seed incomplete'); process.exit(1); }
+            if (!Number.isFinite(partProvider?.scoreParts?.benchmark) || !Number.isFinite(materialProvider?.scoreParts?.benchmark)) { console.error('local adapter benchmarks missing'); process.exit(1); }
           "
 
       # sparticuz chromium сам разворачивает al2023-библиотеки, apt-зависимости не нужны.

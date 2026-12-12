@@ -1,9 +1,15 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, ensureSchema } from "@/db";
 import { catalogItems, repoEvents, repos, syncRuns } from "@/db/schema";
-import { classify, detectStack } from "./classify";
+import { CLASSIFICATION_VERSION, classify, classifyWithEvidence, detectStack } from "./classify";
 import { ingestMaterials, ingestParts } from "./ingest";
-import { GH, ghJson, OWNER, pool, rateSnapshot, rawText, type GhRepo } from "./github";
+import { GH, ghJson, OWNER, pool, rateSnapshot, rawText, type GhRepo, type TreeResp } from "./github";
+import {
+  extractStaticImports,
+  MAX_SOURCE_FILE_BYTES,
+  MAX_SOURCE_FILES_TO_READ_PER_REPO,
+  selectSourcePaths,
+} from "./source-analysis";
 import { rescore } from "./score";
 import { seedCatalogIfEmpty } from "./seed";
 import snapshot from "./snapshot.json";
@@ -19,6 +25,8 @@ export interface SyncResult {
 }
 
 const syncState = globalThis as typeof globalThis & { __labSync?: Promise<SyncResult> | null };
+const MAX_CLASSIFICATION_REPOS_PER_SYNC = 12;
+const MAX_SOURCE_SCAN_REPOS_PER_SYNC = 4;
 
 /**
  * Один синк за раз: повторные вызовы подхватывают идущий.
@@ -128,8 +136,23 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
     const byName = new Map(fresh.map((r) => [r.name, r]));
 
     // 3. обогащение: стек (package.json / Cargo.toml)
+    const pendingClassification = fresh
+      .filter((r) => !r.ignored && r.classificationVersion < CLASSIFICATION_VERSION)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const pendingByName = pendingClassification.filter((r) => classify(r.name, r.description).kind !== "other");
+    const pendingUnknown = pendingClassification.filter((r) => classify(r.name, r.description).kind === "other");
+    const classificationNames = new Set([
+      ...pendingByName.slice(0, MAX_CLASSIFICATION_REPOS_PER_SYNC).map((r) => r.name),
+      ...pendingUnknown.slice(0, MAX_SOURCE_SCAN_REPOS_PER_SYNC).map((r) => r.name),
+    ]);
+    const sourceScanNames = new Set(pendingUnknown.slice(0, MAX_SOURCE_SCAN_REPOS_PER_SYNC).map((r) => r.name));
     const toEnrich = fresh.filter(
-      (r) => !r.ignored && (!r.enrichedPushedAt || !r.pushedAt || r.enrichedPushedAt.getTime() !== r.pushedAt.getTime()),
+      (r) =>
+        !r.ignored &&
+        (classificationNames.has(r.name) ||
+          !r.enrichedPushedAt ||
+          !r.pushedAt ||
+          r.enrichedPushedAt.getTime() !== r.pushedAt.getTime()),
     );
     await pool(toEnrich, 8, async (r) => {
       const [pkgTxt, cargoTxt] = await Promise.all([
@@ -143,9 +166,63 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
         pkg = null;
       }
       const stack = detectStack(r.language, r.description, pkg, cargoTxt !== null, cargoTxt);
-      await db.update(repos).set({ stack, enrichedPushedAt: r.pushedAt }).where(eq(repos.name, r.name));
+      let assessment = classifyWithEvidence(r.name, r.description, pkg);
+      let classified = assessment.classification;
+      let classificationEvidence = assessment.evidence;
+      let classificationVersion = r.classificationVersion;
+      if (classificationNames.has(r.name) && !sourceScanNames.has(r.name)) {
+        classificationVersion = CLASSIFICATION_VERSION;
+      }
+      if (sourceScanNames.has(r.name)) {
+        if (classified.kind !== "other") {
+          classificationVersion = CLASSIFICATION_VERSION;
+        } else {
+          const tree = await ghJson<TreeResp>(
+            `${GH}/repos/${OWNER}/${r.name}/git/trees/${encodeURIComponent(r.defaultBranch)}?recursive=1`,
+          );
+          if (tree && !tree.truncated && Array.isArray(tree.tree)) {
+            const sourcePaths = selectSourcePaths(tree.tree);
+            const pathAssessment = classifyWithEvidence(r.name, r.description, pkg, sourcePaths.join("\n"));
+            if (pathAssessment.classification.kind !== "other" || sourcePaths.length === 0) {
+              assessment = pathAssessment;
+              classified = assessment.classification;
+              classificationEvidence = assessment.evidence;
+              classificationVersion = CLASSIFICATION_VERSION;
+            } else {
+              const readLimit = rateSnapshot().rawBlocked ? 2 : MAX_SOURCE_FILES_TO_READ_PER_REPO;
+              const pathsToRead = sourcePaths.slice(0, readLimit);
+              const sourceTexts = await pool(pathsToRead, 2, (path) => rawText(r.name, r.defaultBranch, path, MAX_SOURCE_FILE_BYTES));
+              if (sourceTexts.every((text): text is string => text !== null)) {
+                const evidence = [...sourcePaths, ...sourceTexts.flatMap(extractStaticImports)].join("\n");
+                assessment = classifyWithEvidence(r.name, r.description, pkg, evidence);
+                classified = assessment.classification;
+                classificationEvidence = assessment.evidence;
+                classificationVersion = CLASSIFICATION_VERSION;
+              }
+            }
+          }
+        }
+      }
+      // Keep a previous source-derived result when a normal commit refresh lacks new manifest evidence.
+      if (classified.kind === "other" && r.kind !== "other") {
+        classified = { kind: r.kind as typeof classified.kind, capabilities: r.capabilities, family: r.family, iteration: r.iteration };
+        classificationEvidence = r.classificationEvidence;
+      }
+      await db
+        .update(repos)
+        .set({
+          kind: classified.kind,
+          capabilities: classified.capabilities,
+          family: classified.family,
+          iteration: classified.iteration,
+          classificationEvidence,
+          stack,
+          enrichedPushedAt: r.pushedAt,
+          classificationVersion,
+        })
+        .where(eq(repos.name, r.name));
     });
-    say(`стек определён: ${toEnrich.length}`);
+    say(`метаданные обработаны: ${toEnrich.length}, классификаций: ${classificationNames.size}, сканов содержимого: ${sourceScanNames.size}`);
 
     // 4. последние коммиты (по бюджету лимита API)
     const budget = Math.max(0, Math.min(process.env.GITHUB_TOKEN ? 60 : 8, (rateSnapshot().remaining ?? 0) - 15));

@@ -71,12 +71,16 @@ const SCHEMA_STATEMENTS = [
     last_diff jsonb,
     ignored boolean not null default false,
     enriched_pushed_at timestamptz,
+    classification_version integer not null default 0,
+    classification_evidence jsonb not null default '{"method":"none","confidence":"unknown","signals":[]}'::jsonb,
     ingested_pushed_at timestamptz,
     first_seen_at timestamptz not null default now(),
     synced_at timestamptz not null default now()
   )`,
   `alter table repos add column if not exists content_hash text`,
   `alter table repos add column if not exists last_diff jsonb`,
+  `alter table repos add column if not exists classification_version integer not null default 0`,
+  `alter table repos add column if not exists classification_evidence jsonb not null default '{"method":"none","confidence":"unknown","signals":[]}'::jsonb`,
   `create table if not exists repo_events (
     id serial primary key,
     repo text not null,
