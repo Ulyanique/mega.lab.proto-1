@@ -70,6 +70,13 @@ test("same-origin mutations still validate malformed and oversized input", async
 
   const invalidPin = await pinProvider(request("https://lab.example/api/registry/pin", "POST", { capability: "not/a-contract", repo: null }));
   assert.equal(invalidPin.status, 400);
+
+  const invalidGraph = await saveWorkspace(request("https://lab.example/api/workspaces", "PUT", {
+    name: "invalid-graph",
+    layout: PRESETS["Игра"](),
+    graph: { schema: "lab.graph/1", nodes: [{ id: "n", type: "noise", x: 0, y: 0, params: {} }], edges: [{ id: "e", from: "missing", to: "n", toPort: "in" }] },
+  }));
+  assert.equal(invalidGraph.status, 400);
 });
 
 test("same-origin workspace save, read, update, and delete round-trip through the API", async () => {

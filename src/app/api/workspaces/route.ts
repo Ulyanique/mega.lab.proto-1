@@ -3,19 +3,11 @@ import { workspaces } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { isRecord, isSameOriginRequest, readJsonBody } from "@/lib/http";
 import { validLayout } from "@/lab/layout";
+import { validGraph } from "@/lab/graph-validation";
 
 export const dynamic = "force-dynamic";
 const MAX_NAME_LENGTH = 48;
 const MAX_BODY_BYTES = 1_000_000;
-
-function validGraph(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    value.schema === "lab.graph/1" &&
-    Array.isArray(value.nodes) &&
-    Array.isArray(value.edges)
-  );
-}
 
 export async function GET(req: Request) {
   const name = new URL(req.url).searchParams.get("name");
