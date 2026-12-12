@@ -28,3 +28,27 @@ test("provider pin mutation rejects cross-origin requests before parsing or data
   }));
   assert.equal(response.status, 403);
 });
+
+test("same-origin mutations still validate malformed and oversized input", async () => {
+  const origin = "https://lab.example";
+  const invalidWorkspace = await saveWorkspace(new Request("https://lab.example/api/workspaces", {
+    method: "PUT",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ name: "demo", layout: {}, graph: null }),
+  }));
+  assert.equal(invalidWorkspace.status, 400);
+
+  const oversizedWorkspace = await saveWorkspace(new Request("https://lab.example/api/workspaces", {
+    method: "PUT",
+    headers: { origin, "content-type": "application/json" },
+    body: "x".repeat(1_000_001),
+  }));
+  assert.equal(oversizedWorkspace.status, 413);
+
+  const invalidPin = await pinProvider(new Request("https://lab.example/api/registry/pin", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ capability: "not/a-contract", repo: null }),
+  }));
+  assert.equal(invalidPin.status, 400);
+});
