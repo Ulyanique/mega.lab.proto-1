@@ -12,6 +12,7 @@ const tables: Record<string, unknown> = {
   dgbb: { cols: ["d", "D", "B"], rows: { "6204": [20, 47, 14] } },
   dowel_pin: { cols: ["d", "c", "lmin", "lmax"], rows: { "6": [6, 1.2, 12, 60] } },
   key_parallel: { cols: ["b", "h", "c", "dmin", "dmax", "t1", "t2", "lmin", "lmax"], rows: { "8×7": [8, 7, 0.3, 22, 30, 4, 3.3, 18, 90] } },
+  thrust_ball: { cols: ["d", "D", "T", "rs"], rows: { "51104": [20, 35, 10, 0.3] } },
 };
 
 test("part dimensions map validated standard table rows to the native part generator", () => {
@@ -41,6 +42,9 @@ test("part dimensions map validated standard table rows to the native part gener
     status: "ready", tableId: "key_parallel", overrides: {
       keyParallel: { b: 8, h: 7, chamfer: 0.3, dmin: 22, dmax: 30, t1: 4, t2: 3.3, minLength: 18, maxLength: 90 },
     },
+  });
+  assert.deepEqual(partStandardsFromTable(11, "51104", load), {
+    status: "ready", tableId: "thrust_ball", overrides: { thrustBearing: { n: "51104", d: 20, D: 35, T: 10, rs: 0.3 } },
   });
 });
 
@@ -81,6 +85,14 @@ test("checked-in standard tables feed real catalog dimensions into native meshes
   const keyMesh = buildPart({ family: 10, size: 5, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, key.overrides);
   assert.match(String(keyMesh.name), /ISO 773 8×7×40/);
   assert.ok([...keyMesh.pos].every(Number.isFinite));
+
+  const thrust = partStandardsFromTable(11, "51104", read);
+  assert.equal(thrust.status, "ready");
+  if (thrust.status !== "ready") return;
+  assert.deepEqual(thrust.overrides.thrustBearing, { n: "51104", d: 20, D: 35, T: 10, rs: 0.3 });
+  const thrustMesh = buildPart({ family: 11, size: 0, length: 40, bearing: 4, teeth: 24, module: 3, width: 8 }, thrust.overrides);
+  assert.match(String(thrustMesh.name), /ISO 104 51104/);
+  assert.ok([...thrustMesh.pos].every(Number.isFinite));
 });
 
 test("table lookup exposes loading, absent, invalid, and unsupported cases without trusting bad values", () => {

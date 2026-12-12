@@ -23,6 +23,9 @@ const TABLES: Record<number, { id: string; columns: string[]; map: Record<string
     b: "keyParallel.b", h: "keyParallel.h", c: "keyParallel.chamfer", dmin: "keyParallel.dmin", dmax: "keyParallel.dmax",
     t1: "keyParallel.t1", t2: "keyParallel.t2", lmin: "keyParallel.minLength", lmax: "keyParallel.maxLength",
   } },
+  11: { id: "thrust_ball", columns: ["d", "D", "T", "rs"], map: {
+    d: "thrustBearing.d", D: "thrustBearing.D", T: "thrustBearing.T", rs: "thrustBearing.rs",
+  } },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,6 +60,7 @@ function consistent(family: number, overrides: PartStandardOverrides): boolean {
   if (family === 5) return !!overrides.bearing && overrides.bearing.d < overrides.bearing.D;
   if (family === 9) return !!overrides.dowelPin && overrides.dowelPin.minLength <= overrides.dowelPin.maxLength;
   if (family === 10) return !!overrides.keyParallel && overrides.keyParallel.dmin <= overrides.keyParallel.dmax && overrides.keyParallel.minLength <= overrides.keyParallel.maxLength;
+  if (family === 11) return !!overrides.thrustBearing && overrides.thrustBearing.d < overrides.thrustBearing.D && overrides.thrustBearing.T > 0;
   return true;
 }
 
@@ -82,6 +86,9 @@ export function partStandardsFromTable(family: number, rowKey: string, load: Tab
     } else if (target.startsWith("keyParallel.")) {
       overrides.keyParallel ??= { b: 0, h: 0, chamfer: 0, dmin: 0, dmax: 0, t1: 0, t2: 0, minLength: 0, maxLength: 0 };
       overrides.keyParallel[target.slice("keyParallel.".length) as "b" | "h" | "chamfer" | "dmin" | "dmax" | "t1" | "t2" | "minLength" | "maxLength"] = value;
+    } else if (target.startsWith("thrustBearing.")) {
+      overrides.thrustBearing ??= { n: rowKey, d: 0, D: 0, T: 0, rs: 0 };
+      overrides.thrustBearing[target.slice("thrustBearing.".length) as "d" | "D" | "T" | "rs"] = value;
     } else if (target.startsWith("w")) {
       overrides.size ??= {};
       const tuple = [...(overrides.size.w ?? [0, 0, 0])] as [number, number, number];

@@ -1,7 +1,7 @@
 /**
  * Нативный генератор ISO-деталей (контракт part/1 → mesh/1).
  * Единицы — миллиметры, ось детали — Y (голова сверху, стержень вниз).
- * Размеры сверены с таблицами каталога parts.lab.proto-4 (hex_bolt, hex_nut, washers, socket_head, dgbb).
+ * Размеры берутся из таблиц каталога parts.lab.proto-4 (крепёж, dgbb, dowel_pin, key_parallel, thrust_ball) с локальной проверкой.
  */
 import type { MeshData } from "./types";
 
@@ -219,6 +219,7 @@ export interface PartStandardOverrides {
   bearing?: { n: string; d: number; D: number; B: number };
   dowelPin?: { d: number; chamfer: number; minLength: number; maxLength: number };
   keyParallel?: { b: number; h: number; chamfer: number; dmin: number; dmax: number; t1: number; t2: number; minLength: number; maxLength: number };
+  thrustBearing?: { n: string; d: number; D: number; T: number; rs: number };
 }
 export const SIZES: Sz[] = [
   { n: "M3", d: 3, P: 0.5, s: 5.5, k: 2, m: 2.4, dk: 5.5, ks: 3, sk: 2.5, w: [3.2, 7, 0.5] },
@@ -248,6 +249,8 @@ export const BEARINGS: { n: string; d: number; D: number; B: number }[] = [
   { n: "6306", d: 30, D: 72, B: 19 },
 ];
 
+export const THRUST_BEARING_SIZES = ["51100", "51101", "51102", "51103", "51104", "51105", "51106", "51107", "51108", "51109", "51110", "51200", "51201", "51202", "51203", "51204", "51205", "51206", "51207", "51208", "51209", "51210"];
+
 export const GEAR_MODULES = [0.5, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5];
 
 export const KEY_SIZES = ["2×2", "3×3", "4×4", "5×5", "6×6", "8×7", "10×8", "12×8", "14×9", "16×10", "18×11", "20×12", "22×14", "25×14", "28×16"];
@@ -264,6 +267,7 @@ export const PART_FAMILIES = [
   "O-ring",
   "Штифт цилиндрический ISO 2338",
   "Шпонка призматическая ISO 773",
+  "Подшипник упорный ISO 104",
 ];
 
 /** Соответствие id из каталога репозиториев нативному генератору. */
@@ -281,6 +285,7 @@ export function nativeFamilyFor(id: string): { family: number; exact: boolean } 
   if (/spring/.test(s)) return { family: 7, exact: true };
   if (/dowel_pin|iso2338|din7/.test(s)) return { family: 9, exact: true };
   if (/key_parallel|iso773|din6885/.test(s)) return { family: 10, exact: true };
+  if (/bearing_thrust|thrust_ball/.test(s)) return { family: 11, exact: true };
   if (/oring|o_ring/.test(s)) return { family: 8, exact: true };
   return null;
 }
@@ -329,6 +334,8 @@ export function buildPart(p: PartParams, standards: PartStandardOverrides = {}):
       };
       return parallelKey(keySize, key, p.length);
     }
+    case 11:
+      return thrustBearing(standards.thrustBearing ?? { n: "51104", d: 20, D: 35, T: 10, rs: 0.3 });
     default:
       return oring(sz.d * 2, Math.max(1.5, sz.d * 0.2));
   }
@@ -458,6 +465,23 @@ function bearing(b: { n: string; d: number; D: number; B: number }): MeshData {
     sphereAt(mb, [(dm / 2) * Math.cos(t), 0, (dm / 2) * Math.sin(t)], Dw / 2);
   }
   return mb.finish(`ISO 15 · ${b.n}`);
+}
+
+function thrustBearing(b: NonNullable<PartStandardOverrides["thrustBearing"]>): MeshData {
+  const mb = new MB();
+  const pitchDiameter = (b.d + b.D) / 2;
+  const pitchRadius = pitchDiameter / 2;
+  const ballDiameter = Math.max(0.2, Math.min((b.D - b.d) * 0.36, b.T * 0.45));
+  const half = b.T / 2;
+  const chamfer = Math.max(0, Math.min(b.rs, (b.D - b.d) * 0.05, b.T * 0.1));
+  lathe(mb, [[b.d / 2 + chamfer, 0], [pitchRadius, 0], [pitchRadius, half], [b.d / 2, half], [b.d / 2 + chamfer, 0]], 72);
+  lathe(mb, [[pitchRadius, half], [b.D / 2 - chamfer, half], [b.D / 2, b.T - chamfer], [b.D / 2 - chamfer, b.T], [pitchRadius, b.T]], 72);
+  const count = Math.max(6, Math.min(48, Math.floor((Math.PI * pitchDiameter) / (ballDiameter * 1.66) + 0.3)));
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * TAU;
+    sphereAt(mb, [pitchRadius * Math.cos(angle), half, pitchRadius * Math.sin(angle)], ballDiameter / 2);
+  }
+  return mb.finish(`ISO 104 ${b.n} · Ø${b.d}×Ø${b.D}×${b.T}`);
 }
 
 function inv(a: number) {

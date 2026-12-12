@@ -9,7 +9,7 @@ import {
   toColor,
   toGray,
 } from "./raster";
-import { PART_FAMILIES, PRIMITIVES, BEARINGS, GEAR_MODULES, KEY_SIZES, SIZES, buildPart, buildPrimitive, heightMesh } from "./parts";
+import { PART_FAMILIES, PRIMITIVES, BEARINGS, GEAR_MODULES, KEY_SIZES, THRUST_BEARING_SIZES, SIZES, buildPart, buildPrimitive, heightMesh } from "./parts";
 import { getBody } from "./library";
 import { partStandardsFromTable } from "./standard-tables";
 import { procmatToMat, type ProcmatJson } from "./procmat";
@@ -321,9 +321,9 @@ export const NODE_DEFS: NodeDef[] = [
     type: "part", label: "ISO деталь", category: "Геометрия", inputs: [], out: "mesh",
     params: [
       sel("family", "Деталь", PART_FAMILIES),
-      sel("size", "Размер", SIZE_NAMES, 5, (q) => !isFam(5, 6)(q)),
+      sel("size", "Размер", SIZE_NAMES, 5, (q) => !isFam(5, 6, 11)(q)),
       int("length", "Длина, мм", 40, 5, 200, isFam(0, 1, 4, 7, 9, 10)),
-      sel("bearing", "Серия", BEARINGS.map((b) => `${b.n} · ${b.d}×${b.D}×${b.B}`), 4, isFam(5)),
+      sel("bearing", "Серия", BEARINGS.map((b) => `${b.n} · ${b.d}×${b.D}×${b.B}`), 4, isFam(5, 11)),
       int("teeth", "Зубья z", 24, 8, 80, isFam(6)),
       sel("module", "Модуль m", GEAR_MODULES.map(String), 5, isFam(6)),
       num("width", "Ширина, мм", 8, 2, 40, 0.5, isFam(6)),
@@ -331,16 +331,20 @@ export const NODE_DEFS: NodeDef[] = [
     run: ({ p }) => {
       const family = Math.round(Number(p.family));
       const sizeIndex = Math.max(0, Math.min((family === 10 ? KEY_SIZES : SIZES).length - 1, Math.round(Number(p.size))));
+      const bearingIndex = Math.max(0, Math.min((family === 11 ? THRUST_BEARING_SIZES : BEARINGS).length - 1, Math.round(Number(p.bearing))));
       const rowKey = family === 5
-        ? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(Number(p.bearing))))].n
-        : family === 9
-          ? String(SIZES[sizeIndex].d)
-          : family === 10
-            ? KEY_SIZES[sizeIndex]
-            : SIZE_NAMES[sizeIndex];
+        ? BEARINGS[bearingIndex].n
+        : family === 11
+          ? THRUST_BEARING_SIZES[bearingIndex]
+          : family === 9
+            ? String(SIZES[sizeIndex].d)
+            : family === 10
+              ? KEY_SIZES[sizeIndex]
+              : SIZE_NAMES[sizeIndex];
       const standard = partStandardsFromTable(family, rowKey, (id) => getBody("table", id, "parts.lab.proto-4"));
       if (standard.status === "pending") throw new Error("загрузка таблицы стандартных размеров…");
       if (standard.status === "invalid") throw new Error(`таблица «${standard.tableId}» не прошла проверку`);
+      if (family === 11 && standard.status === "missing") throw new Error(`таблица «${standard.tableId}» отсутствует — синхронизируйте реестр`);
       return buildPart(
         { family, size: p.size, length: p.length, bearing: p.bearing, teeth: p.teeth, module: p.module, width: p.width },
         standard.status === "ready" ? standard.overrides : undefined,

@@ -22,12 +22,13 @@ test("native provider matching distinguishes exact and approximate ISO families"
   assert.deepEqual(nativeFamilyFor("dowel_pin"), { family: 9, exact: true });
   assert.deepEqual(nativeFamilyFor("ISO2338-pin"), { family: 9, exact: true });
   assert.deepEqual(nativeFamilyFor("iso773"), { family: 10, exact: true });
+  assert.deepEqual(nativeFamilyFor("bearing_thrust"), { family: 11, exact: true });
   assert.equal(nativeFamilyFor("dgbb_inner_ring"), null);
   assert.equal(nativeFamilyFor("unknown-widget"), null);
 });
 
 test("every native part family produces a finite indexed mesh", () => {
-  assert.equal(PART_FAMILIES.length, 11);
+  assert.equal(PART_FAMILIES.length, 12);
   for (let family = 0; family < PART_FAMILIES.length; family++) {
     const mesh = buildPart({ family, size: 0, length: 12, bearing: 0, teeth: 12, module: 0, width: 5 });
     assertValidMesh(mesh);
@@ -62,6 +63,10 @@ test("catalog dimension overrides are consumed by native bolt and bearing genera
   assert.equal(Math.min(...Array.from({ length: key.pos.length / 3 }, (_, i) => key.pos[i * 3 + 1])), 0);
   assert.equal(Math.max(...Array.from({ length: key.pos.length / 3 }, (_, i) => key.pos[i * 3 + 1])), 18);
   assertValidMesh(key);
+
+  const thrust = buildPart({ ...params, family: 11 }, { thrustBearing: { n: "51104", d: 20, D: 35, T: 10, rs: 0.3 } });
+  assert.match(String(thrust.name), /ISO 104 51104/);
+  assertValidMesh(thrust);
 });
 
 test("primitive meshes and height grids satisfy mesh/1 buffer invariants", () => {

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { results, useLab } from "@/lab/store";
 import { NODE_MAP, PORT_COLORS, type ParamDef } from "@/lab/nodes";
-import { KEY_SIZES } from "@/lab/parts";
+import { KEY_SIZES, THRUST_BEARING_SIZES } from "@/lab/parts";
 import { getList, onLibraryChange } from "@/lab/library";
 import type { ParamValue } from "@/lab/types";
 import { Empty } from "../ui";
@@ -112,7 +112,11 @@ function Field({ p, node, type, value }: { p: ParamDef; node: string; type: stri
   }
   if (p.kind === "select") {
     const partFamily = type === "part" ? Number(useLab.getState().graph.nodes.find((n) => n.id === node)?.params.family) : -1;
-    const options = type === "part" && p.key === "size" && partFamily === 10 ? KEY_SIZES : p.options ?? [];
+    const options = type === "part" && p.key === "size" && partFamily === 10
+      ? KEY_SIZES
+      : type === "part" && p.key === "bearing" && partFamily === 11
+        ? THRUST_BEARING_SIZES
+        : p.options ?? [];
     return (
       <label className="flex items-center gap-2">
         {label}
