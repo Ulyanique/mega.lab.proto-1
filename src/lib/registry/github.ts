@@ -2,6 +2,7 @@
  * Доступ к GitHub: REST API, raw-файлы и запасной путь через Contents API.
  * Модуль ничего не знает про БД и про то, как используется контент.
  */
+import { readRemoteText } from "./remote-text";
 
 export const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
 export const GH = "https://api.github.com";
@@ -57,7 +58,7 @@ export async function rawText(repo: string, branch: string, path: string): Promi
         signal: AbortSignal.timeout(20000),
         cache: "no-store",
       });
-      if (res.ok) return await res.text();
+      if (res.ok) return await readRemoteText(res);
       // 404 — файла нет, это не повод переключаться на другой источник
       if (res.status !== 404) rawHostBlocked = true;
     } catch {
@@ -77,7 +78,7 @@ async function contentsApiText(repo: string, branch: string, path: string): Prom
     const rem = res.headers.get("x-ratelimit-remaining");
     if (rem !== null) rateRemaining = Number(rem);
     if (!res.ok) return null;
-    return await res.text();
+    return await readRemoteText(res);
   } catch {
     return null;
   }
