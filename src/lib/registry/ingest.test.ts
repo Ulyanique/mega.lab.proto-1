@@ -44,9 +44,13 @@ test("table records diff by content and an empty complete snapshot removes stale
       total: 1, added: 1, removed: 0, changed: 0,
     });
     assert.match(first.hash, /^[a-f0-9]{40}$/);
-    const response = await getCatalog(new Request("https://lab.example/api/catalog?kind=table&id=hex_bolt"));
+    const response = await getCatalog(new Request(`https://lab.example/api/catalog?kind=table&id=hex_bolt&repo=${encodeURIComponent(repo)}`));
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).itemId, "hex_bolt");
+    assert.equal((await response.json()).repo, repo);
+    const wrongRepo = await getCatalog(new Request("https://lab.example/api/catalog?kind=table&id=hex_bolt&repo=not-this-repository"));
+    assert.equal(wrongRepo.status, 404);
+    const scopedList = await getCatalog(new Request(`https://lab.example/api/catalog?kind=table&repo=${encodeURIComponent(repo)}`));
+    assert.deepEqual((await scopedList.json()).items.map((entry: { repo: string }) => entry.repo), [repo]);
 
     const same = await storeItems(repo, "table", [item]);
     assert.deepEqual({ total: same.total, added: same.added, removed: same.removed, changed: same.changed }, {

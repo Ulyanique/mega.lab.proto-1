@@ -331,7 +331,7 @@ export const NODE_DEFS: NodeDef[] = [
     run: ({ p }) => {
       const family = Math.round(Number(p.family));
       const rowKey = family === 5 ? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(Number(p.bearing))))].n : SIZE_NAMES[Math.max(0, Math.min(SIZE_NAMES.length - 1, Math.round(Number(p.size))))];
-      const standard = partStandardsFromTable(family, rowKey, (id) => getBody("table", id));
+      const standard = partStandardsFromTable(family, rowKey, (id) => getBody("table", id, "parts.lab.proto-4"));
       if (standard.status === "pending") throw new Error("загрузка таблицы стандартных размеров…");
       if (standard.status === "invalid") throw new Error(`таблица «${standard.tableId}» не прошла проверку`);
       return buildPart(
