@@ -1,5 +1,5 @@
 "use client";
-/** Клиентский кэш библиотеки образцов (части и материалы из репозиториев). */
+/** Клиентский кэш библиотеки образцов и таблиц размеров из реестра. */
 
 export interface CatalogEntry {
   key: string;
@@ -26,7 +26,7 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-export function getList(kind: "part" | "material"): CatalogEntry[] | undefined {
+export function getList(kind: "part" | "material" | "table"): CatalogEntry[] | undefined {
   if (!lists.has(kind) && !pending.has("list:" + kind)) {
     pending.add("list:" + kind);
     fetch(`/api/catalog?kind=${kind}`)
@@ -47,8 +47,13 @@ export function refreshLists() {
 }
 
 /** Тело образца; при отсутствии запускает загрузку и возвращает undefined. */
-export function getBody<T = unknown>(kind: "part" | "material", id: string): T | null | undefined {
+export function getBody<T = unknown>(kind: "part" | "material" | "table", id: string): T | null | undefined {
   const k = `${kind}:${id}`;
+  if (kind === "table") {
+    const tableList = getList("table");
+    if (!tableList) return undefined;
+    if (!tableList.some((item) => item.itemId === id)) return null;
+  }
   if (bodies.has(k)) return bodies.get(k) as T | null;
   if (!pending.has(k)) {
     pending.add(k);

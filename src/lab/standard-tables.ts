@@ -1,0 +1,71 @@
+import type { PartStandardOverrides } from "./parts";
+
+export type TableBodyLoader = (id: string) => unknown;
+
+export type PartStandardResult =
+  | { status: "not-applicable" }
+  | { status: "pending"; tableId: string }
+  | { status: "missing"; tableId: string }
+  | { status: "invalid"; tableId: string }
+  | { status: "ready"; tableId: string; overrides: PartStandardOverrides };
+
+const TABLES: Record<number, { id: string; columns: string[]; map: Record<string, string> }> = {
+  0: { id: "hex_bolt", columns: ["d", "P", "s_iso", "k"], map: { d: "d", P: "P", s_iso: "s", k: "k" } },
+  1: { id: "hex_bolt", columns: ["d", "P", "s_iso", "k"], map: { d: "d", P: "P", s_iso: "s", k: "k" } },
+  2: { id: "hex_nut", columns: ["d", "P", "s_iso", "m_iso"], map: { d: "d", P: "P", s_iso: "s", m_iso: "m" } },
+  3: { id: "washers", columns: ["d1", "d2", "h"], map: { d1: "w0", d2: "w1", h: "w2" } },
+  4: { id: "socket_head", columns: ["d", "P", "dk", "k", "s"], map: { d: "d", P: "P", dk: "dk", k: "ks", s: "sk" } },
+  5: { id: "dgbb", columns: ["d", "D", "B"], map: { d: "bearing.d", D: "bearing.D", B: "bearing.B" } },
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function tableRow(raw: unknown, key: string, columns: readonly string[]): Record<string, number> | null {
+  if (!isRecord(raw) || !Array.isArray(raw.cols) || !isRecord(raw.rows)) return null;
+  const cols = raw.cols;
+  if (cols.length > 64 || cols.some((col) => typeof col !== "string") || new Set(cols).size !== cols.length) return null;
+  const values = raw.rows[key];
+  if (!Array.isArray(values) || values.length !== cols.length || values.length > 64) return null;
+
+  const result: Record<string, number> = {};
+  for (const column of columns) {
+    const index = cols.indexOf(column);
+    const value = values[index];
+    const min = column === "P" ? 0.2 : 0.1;
+    const max = column === "P" ? 10 : 500;
+    if (index < 0 || typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) return null;
+    result[column] = value;
+  }
+  return result;
+}
+
+/** Resolve one catalog-backed set of dimensions using only bounded, validated numeric table cells. */
+export function partStandardsFromTable(family: number, rowKey: string, load: TableBodyLoader): PartStandardResult {
+  const spec = TABLES[family];
+  if (!spec) return { status: "not-applicable" };
+  const body = load(spec.id);
+  if (body === undefined) return { status: "pending", tableId: spec.id };
+  if (body === null) return { status: "missing", tableId: spec.id };
+  const row = tableRow(body, rowKey, spec.columns);
+  if (!row) return { status: "invalid", tableId: spec.id };
+
+  const overrides: PartStandardOverrides = {};
+  for (const [column, target] of Object.entries(spec.map)) {
+    const value = row[column];
+    if (target.startsWith("bearing.")) {
+      overrides.bearing ??= { n: rowKey, d: 0, D: 0, B: 0 };
+      overrides.bearing[target.slice("bearing.".length) as "d" | "D" | "B"] = value;
+    } else if (target.startsWith("w")) {
+      overrides.size ??= {};
+      const tuple = [...(overrides.size.w ?? [0, 0, 0])] as [number, number, number];
+      tuple[Number(target.slice(1))] = value;
+      overrides.size.w = tuple;
+    } else {
+      overrides.size ??= {};
+      (overrides.size as Record<string, number>)[target] = value;
+    }
+  }
+  return { status: "ready", tableId: spec.id, overrides };
+}

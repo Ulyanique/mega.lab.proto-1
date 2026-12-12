@@ -213,6 +213,11 @@ interface Sz {
   n: string; d: number; P: number; s: number; k: number; m: number; dk: number; ks: number; sk: number;
   w: [number, number, number];
 }
+
+export interface PartStandardOverrides {
+  size?: Partial<Sz>;
+  bearing?: { n: string; d: number; D: number; B: number };
+}
 export const SIZES: Sz[] = [
   { n: "M3", d: 3, P: 0.5, s: 5.5, k: 2, m: 2.4, dk: 5.5, ks: 3, sk: 2.5, w: [3.2, 7, 0.5] },
   { n: "M4", d: 4, P: 0.7, s: 7, k: 2.8, m: 3.2, dk: 7, ks: 4, sk: 3, w: [4.3, 9, 0.8] },
@@ -284,8 +289,9 @@ export interface PartParams {
   width: number;
 }
 
-export function buildPart(p: PartParams): MeshData {
-  const sz = SIZES[Math.max(0, Math.min(SIZES.length - 1, Math.round(p.size)))];
+export function buildPart(p: PartParams, standards: PartStandardOverrides = {}): MeshData {
+  const baseSize = SIZES[Math.max(0, Math.min(SIZES.length - 1, Math.round(p.size)))];
+  const sz: Sz = { ...baseSize, ...standards.size, w: standards.size?.w ?? baseSize.w };
   switch (Math.round(p.family)) {
     case 0:
       return hexBolt(sz, p.length, false);
@@ -298,7 +304,7 @@ export function buildPart(p: PartParams): MeshData {
     case 4:
       return socketScrew(sz, p.length);
     case 5:
-      return bearing(BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(p.bearing)))]);
+      return bearing(standards.bearing ?? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(p.bearing)))]);
     case 6:
       return spurGear(GEAR_MODULES[Math.max(0, Math.min(GEAR_MODULES.length - 1, Math.round(p.module)))], Math.round(p.teeth), p.width);
     case 7:

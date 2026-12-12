@@ -11,6 +11,7 @@ import {
 } from "./raster";
 import { PART_FAMILIES, PRIMITIVES, BEARINGS, GEAR_MODULES, SIZES, buildPart, buildPrimitive, heightMesh } from "./parts";
 import { getBody } from "./library";
+import { partStandardsFromTable } from "./standard-tables";
 import { procmatToMat, type ProcmatJson } from "./procmat";
 import { IDENTITY, mul4, trs } from "./types";
 import type { FxKind, MatData, MeshData, ParamValue, PortType, Raster, SceneItem, Value } from "./types";
@@ -327,7 +328,17 @@ export const NODE_DEFS: NodeDef[] = [
       sel("module", "Модуль m", GEAR_MODULES.map(String), 5, isFam(6)),
       num("width", "Ширина, мм", 8, 2, 40, 0.5, isFam(6)),
     ],
-    run: ({ p }) => buildPart({ family: p.family, size: p.size, length: p.length, bearing: p.bearing, teeth: p.teeth, module: p.module, width: p.width }),
+    run: ({ p }) => {
+      const family = Math.round(Number(p.family));
+      const rowKey = family === 5 ? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(Number(p.bearing))))].n : SIZE_NAMES[Math.max(0, Math.min(SIZE_NAMES.length - 1, Math.round(Number(p.size))))];
+      const standard = partStandardsFromTable(family, rowKey, (id) => getBody("table", id));
+      if (standard.status === "pending") throw new Error("загрузка таблицы стандартных размеров…");
+      if (standard.status === "invalid") throw new Error(`таблица «${standard.tableId}» не прошла проверку`);
+      return buildPart(
+        { family, size: p.size, length: p.length, bearing: p.bearing, teeth: p.teeth, module: p.module, width: p.width },
+        standard.status === "ready" ? standard.overrides : undefined,
+      );
+    },
   },
   {
     type: "primitive", label: "Примитив", category: "Геометрия", inputs: [], out: "mesh",

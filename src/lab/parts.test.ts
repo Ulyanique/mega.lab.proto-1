@@ -31,6 +31,20 @@ test("every native part family produces a finite indexed mesh", () => {
   }
 });
 
+test("catalog dimension overrides are consumed by native bolt and bearing generators", () => {
+  const params = { family: 0, size: 3, length: 20, bearing: 0, teeth: 12, module: 0, width: 5 };
+  const builtInBolt = buildPart(params);
+  const catalogBolt = buildPart(params, { size: { d: 9, P: 1.5, s: 18, k: 7 } });
+  assert.notDeepEqual(catalogBolt.pos, builtInBolt.pos);
+  assertValidMesh(catalogBolt);
+
+  const bearingParams = { ...params, family: 5, bearing: 0 };
+  const builtInBearing = buildPart(bearingParams);
+  const catalogBearing = buildPart(bearingParams, { bearing: { n: "custom", d: 18, D: 40, B: 11 } });
+  assert.notDeepEqual(catalogBearing.pos, builtInBearing.pos);
+  assertValidMesh(catalogBearing);
+});
+
 test("primitive meshes and height grids satisfy mesh/1 buffer invariants", () => {
   for (let kind = 0; kind < 6; kind++) assertValidMesh(buildPrimitive(kind, 2, 3, 4));
 

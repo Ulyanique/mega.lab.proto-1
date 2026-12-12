@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import seed from "../lib/registry/seed.json";
+import { buildPart } from "./parts";
+import { partStandardsFromTable } from "./standard-tables";
+
+const tables: Record<string, unknown> = {
+  hex_bolt: { cols: ["d", "P", "s_iso", "k"], rows: { M8: [8, 1.25, 13, 5.3] } },
+  hex_nut: { cols: ["d", "P", "s_iso", "m_iso"], rows: { M8: [8, 1.25, 13, 6.8] } },
+  washers: { cols: ["d1", "d2", "h"], rows: { M8: [8.4, 16, 1.6] } },
+  socket_head: { cols: ["d", "P", "dk", "k", "s"], rows: { M8: [8, 1.25, 13, 8, 6] } },
+  dgbb: { cols: ["d", "D", "B"], rows: { "6204": [20, 47, 14] } },
+};
+
+test("part dimensions map validated standard table rows to the native part generator", () => {
+  const load = (id: string) => tables[id];
+  assert.deepEqual(partStandardsFromTable(0, "M8", load), {
+    status: "ready", tableId: "hex_bolt", overrides: { size: { d: 8, P: 1.25, s: 13, k: 5.3 } },
+  });
+  assert.deepEqual(partStandardsFromTable(1, "M8", load), {
+    status: "ready", tableId: "hex_bolt", overrides: { size: { d: 8, P: 1.25, s: 13, k: 5.3 } },
+  });
+  assert.deepEqual(partStandardsFromTable(2, "M8", load), {
+    status: "ready", tableId: "hex_nut", overrides: { size: { d: 8, P: 1.25, s: 13, m: 6.8 } },
+  });
+  assert.deepEqual(partStandardsFromTable(3, "M8", load), {
+    status: "ready", tableId: "washers", overrides: { size: { w: [8.4, 16, 1.6] } },
+  });
+  assert.deepEqual(partStandardsFromTable(4, "M8", load), {
+    status: "ready", tableId: "socket_head", overrides: { size: { d: 8, P: 1.25, dk: 13, ks: 8, sk: 6 } },
+  });
+  assert.deepEqual(partStandardsFromTable(5, "6204", load), {
+    status: "ready", tableId: "dgbb", overrides: { bearing: { n: "6204", d: 20, D: 47, B: 14 } },
+  });
+});
+
+test("checked-in standard tables feed real catalog dimensions into native meshes", () => {
+  const items = seed.items as { repo: string; kind: string; itemId: string; data: unknown }[];
+  const tableById = new Map(items.filter((item) => item.repo === "parts.lab.proto-4" && item.kind === "table").map((item) => [item.itemId, item.data]));
+  const read = (id: string) => tableById.get(id) ?? null;
+  const bolt = partStandardsFromTable(0, "M8", read);
+  assert.equal(bolt.status, "ready");
+  if (bolt.status !== "ready") return;
+  assert.equal(bolt.overrides.size?.d, 8);
+  assert.equal(bolt.overrides.size?.P, 1.25);
+  assert.equal(bolt.overrides.size?.s, 13);
+  const mesh = buildPart({ family: 0, size: 4, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, bolt.overrides);
+  assert.ok(mesh.pos.length > 0);
+  assert.ok([...mesh.pos].every(Number.isFinite));
+
+  const bearing = partStandardsFromTable(5, "6204", read);
+  assert.equal(bearing.status, "ready");
+  if (bearing.status !== "ready") return;
+  assert.deepEqual(bearing.overrides.bearing, { n: "6204", d: 20, D: 47, B: 14 });
+  const bearingMesh = buildPart({ family: 5, size: 0, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, bearing.overrides);
+  assert.ok(bearingMesh.pos.length > 0);
+  assert.ok([...bearingMesh.pos].every(Number.isFinite));
+});
+
+test("table lookup exposes loading, absent, invalid, and unsupported cases without trusting bad values", () => {
+  assert.deepEqual(partStandardsFromTable(0, "M8", () => undefined), { status: "pending", tableId: "hex_bolt" });
+  assert.deepEqual(partStandardsFromTable(0, "M8", () => null), { status: "missing", tableId: "hex_bolt" });
+  assert.deepEqual(partStandardsFromTable(0, "M8", () => ({ cols: ["d", "P", "s_iso", "k"], rows: { M8: [8, 1.25, Infinity, 5.3] } })), {
+    status: "invalid", tableId: "hex_bolt",
+  });
+  assert.deepEqual(partStandardsFromTable(0, "M8", () => ({ cols: ["d", "P", "s_iso", "k"], rows: { M8: [8, 0.000001, 13, 5.3] } })), {
+    status: "invalid", tableId: "hex_bolt",
+  });
+  assert.deepEqual(partStandardsFromTable(7, "M8", () => null), { status: "not-applicable" });
+});
