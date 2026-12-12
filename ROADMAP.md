@@ -6,6 +6,7 @@
 - [x] **Diff по содержимому, а не только по `pushed_at`**: отпечаток (`sha1`) каталога деталей/материалов хранится в
       `repos.content_hash`, диффы `+added −removed ~changed` — в `repos.last_diff` и в ленте событием `changed`
       (см. `src/lib/registry/sync.ts`). Осталось: покрыть `fx`/`mesh`-пресеты и `tables/*.json`.
+- [x] Валидация импортируемых `part/1`, `material/1` и индекса материалов по JSON Schema; при частичном чтении сохранённый каталог не заменяется (`schemas/catalog-*.schema.json`).
 - [ ] **Бенчмарки провайдеров**: автоматически прогонять каждый кандидат (частности: `scripts/test-all.ts`, `scripts/selftest.ts` в parts.lab.*)
       в песочнице и включать результат (проходит/падает, время) в оценку, а не только метаданные.
 - [ ] **Авто-ингест остальных каталогов**: `mat.lab.proto-2` (TS-библиотека `procmat/library/*.ts`, 100+ материалов), `fx.lab.proto-2` (`presets.ts`),

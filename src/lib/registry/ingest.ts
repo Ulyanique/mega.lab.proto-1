@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { catalogItems } from "@/db/schema";
+import { completeSnapshot, parseMaterialIndex, parseMaterialRecord, parsePartRecord } from "./catalog-validation";
 import { GH, ghJson, OWNER, pool, rawText, type TreeResp } from "./github";
 import snapshot from "./snapshot.json";
 
@@ -38,31 +39,24 @@ export async function ingestParts(repo: string, branch: string, say: (s: string)
     const txt = await rawText(repo, branch, f.path);
     if (!txt) return null;
     try {
-      const j = JSON.parse(txt) as Record<string, unknown>;
-      const id = String(j.id ?? f.path.split("/").pop()!.replace(".json", ""));
-      const nm = j.name as unknown;
-      const name =
-        typeof nm === "string"
-          ? nm
-          : ((nm as { en?: string; ru?: string } | undefined)?.en ?? (nm as { ru?: string } | undefined)?.ru ?? id);
+      const fallbackId = f.path.split("/").pop()!.replace(/\.json$/i, "");
+      const record = parsePartRecord(JSON.parse(txt) as unknown, fallbackId);
+      if (!record) return null;
       return {
-        key: `${repo}:part:${id}`,
+        key: `${repo}:part:${record.itemId}`,
         repo,
         kind: "part",
-        itemId: id,
-        name,
-        category: typeof j.category === "string" ? j.category : null,
-        meta: { designations: j.designations ?? [], partKind: j.kind ?? "part", description: j.description ?? null },
-        data: j,
+        ...record,
         updatedAt: new Date(),
       };
     } catch {
       return null;
     }
   });
-  const parsed = items.filter((x): x is NonNullable<typeof x> => !!x);
-  if (files.length && !parsed.length) {
-    say(`${repo}: ни один файл деталей не прочитан — повтор в следующем цикле`);
+  const parsed = completeSnapshot(items);
+  if (!parsed) {
+    const validCount = items.filter((item) => item !== null).length;
+    say(`${repo}: каталог деталей прочитан частично (${validCount}/${files.length}); данные не заменены, повтор в следующем цикле`);
     return null;
   }
   return await storeItems(repo, "part", parsed);
@@ -72,18 +66,23 @@ export async function ingestMaterials(repo: string, branch: string, say: (s: str
   // индекс материалов читаем напрямую с raw.githubusercontent — без лимитов REST API
   const idxTxt = await rawText(repo, branch, "materials/index.json");
   let ids: string[] = [];
+  let invalidIndex = false;
   if (idxTxt) {
     try {
-      ids = (JSON.parse(idxTxt) as { id: string }[]).map((x) => x.id);
+      const parsed = parseMaterialIndex(JSON.parse(idxTxt) as unknown);
+      if (parsed) ids = parsed;
+      else invalidIndex = true;
     } catch {
-      ids = [];
+      invalidIndex = true;
     }
   }
+  if (invalidIndex) say(`${repo}: materials/index.json не прошёл проверку; использую дерево репозитория`);
   if (!ids.length) {
     const t = await ghJson<TreeResp>(`${GH}/repos/${OWNER}/${repo}/git/trees/${branch}?recursive=1`);
     if (!t) {
-      say(`${repo}: нет каталога материалов`);
-      // репозиторий с ролью materials, но без каталога: не считаем это ошибкой
+      say(`${repo}: список материалов недоступен — повтор в следующем цикле`);
+      if (invalidIndex) return null;
+      // Репозиторий без каталога материалов не меняет имеющиеся данные.
       return isMaterialsRepo(repo) ? { total: 0, added: 0, removed: 0, changed: 0, hash: emptyHash() } : null;
     }
     ids = t.tree.filter((x) => x.type === "blob" && /^materials\/[^/]+\.json$/.test(x.path) && !/index\.json$/.test(x.path)).map((x) => x.path.replace(/^materials\//, "").replace(/\.json$/, ""));
@@ -92,27 +91,23 @@ export async function ingestMaterials(repo: string, branch: string, say: (s: str
     const txt = await rawText(repo, branch, `materials/${id0}.json`);
     if (!txt) return null;
     try {
-      const j = JSON.parse(txt) as Record<string, unknown>;
-      if (!Array.isArray(j.nodes)) return null;
-      const id = String(j.id ?? id0);
+      const record = parseMaterialRecord(JSON.parse(txt) as unknown, id0);
+      if (!record) return null;
       return {
-        key: `${repo}:material:${id}`,
+        key: `${repo}:material:${record.itemId}`,
         repo,
         kind: "material",
-        itemId: id,
-        name: String(j.name ?? id),
-        category: typeof j.category === "string" ? j.category : null,
-        meta: { schema: j.schema ?? null, nodes: (j.nodes as unknown[]).length },
-        data: j,
+        ...record,
         updatedAt: new Date(),
       };
     } catch {
       return null;
     }
   });
-  const parsed = items.filter((x): x is NonNullable<typeof x> => !!x);
-  if (ids.length && !parsed.length) {
-    say(`${repo}: ни один материал не прочитан — повтор в следующем цикле`);
+  const parsed = completeSnapshot(items);
+  if (!parsed) {
+    const validCount = items.filter((item) => item !== null).length;
+    say(`${repo}: каталог материалов прочитан частично (${validCount}/${ids.length}); данные не заменены, повтор в следующем цикле`);
     return null;
   }
   return await storeItems(repo, "material", parsed);
