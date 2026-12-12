@@ -9,9 +9,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import Ajv from "ajv";
+import { parseFetchedJson } from "./catalog-seed-utils.mjs";
 
-const tableSchema = JSON.parse(readFileSync(new URL("../schemas/catalog-table.schema.json", import.meta.url), "utf8"));
-const validateTable = new Ajv({ allErrors: true, strict: true }).compile(tableSchema);
+const ajv = new Ajv({ allErrors: true, strict: true });
+const validatePart = ajv.compile(JSON.parse(readFileSync(new URL("../schemas/catalog-part.schema.json", import.meta.url), "utf8")));
+const validateMaterial = ajv.compile(JSON.parse(readFileSync(new URL("../schemas/catalog-material.schema.json", import.meta.url), "utf8")));
+const validateTable = ajv.compile(JSON.parse(readFileSync(new URL("../schemas/catalog-table.schema.json", import.meta.url), "utf8")));
 
 const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
 const H = { Accept: "application/vnd.github+json", "User-Agent": "mega-lab-seed" };
@@ -40,7 +43,8 @@ async function api(path) {
 
 async function tree(repo, ref = "main") {
   const data = await api(`/repos/${OWNER}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
-  return (data?.tree ?? []).filter((x) => x.type === "blob").map((x) => x.path);
+  if (!data?.tree) throw new Error(`${repo}: repository tree could not be read`);
+  return data.tree.filter((x) => x.type === "blob").map((x) => x.path);
 }
 
 async function file(repo, path, ref = "main") {
@@ -52,6 +56,7 @@ async function file(repo, path, ref = "main") {
 }
 
 function normalizePart(repo, path, json) {
+  if (!validatePart(json)) return null;
   const itemId = String(json.id ?? path.split("/").pop().replace(/\.json$/, ""));
   const nm = json.name;
   const name = typeof nm === "string" ? nm : (nm?.en ?? nm?.ru ?? itemId);
@@ -67,6 +72,7 @@ function normalizePart(repo, path, json) {
 }
 
 function normalizeMaterial(repo, json, fallbackId) {
+  if (!validateMaterial(json)) return null;
   const itemId = String(json.id ?? fallbackId);
   return {
     repo,
@@ -109,17 +115,11 @@ for (const { repo, kind, revision } of SOURCES) {
       : kind === "table"
         ? paths.filter((p) => /(^|\/)catalog\/tables\/[^/]+\.json$/.test(p))
         : paths.filter((p) => /^materials\/[^/]+\.json$/.test(p) && !/index\.json$/.test(p));
+  if (targets.length === 0) throw new Error(`${repo} (${kind}): no catalog files found; refusing to replace the bundled snapshot`);
 
   let taken = 0;
   for (const path of targets) {
-    const text = await file(repo, path, ref);
-    if (!text) continue;
-    let json;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      continue;
-    }
+    const json = parseFetchedJson(await file(repo, path, ref), repo, path);
     const item =
       kind === "part"
         ? normalizePart(repo, path, json)
@@ -128,7 +128,7 @@ for (const { repo, kind, revision } of SOURCES) {
           : Array.isArray(json.nodes)
             ? normalizeMaterial(repo, json, path.replace(/^materials\//, "").replace(/\.json$/, ""))
             : null;
-    if (!item) continue;
+    if (!item) throw new Error(`${repo}/${path}: catalog record failed validation`);
     items.push(item);
     taken++;
   }
