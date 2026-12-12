@@ -195,6 +195,11 @@ const registry = await page.evaluate(() => ({
   text: document.body.innerText.slice(0, 500),
 }));
 check("реестр показывает репозитории", registry.rows > 0, `rows: ${registry.rows}`);
+if (registry.rows > 0) {
+  await page.locator("table.t tbody tr").first().click();
+  const detail = await page.locator("table.t tbody").first().innerText();
+  check("реестр показывает основание и уверенность классификации", /классификация: .*уверенность/.test(detail), detail.slice(0, 500));
+}
 await page.screenshot({ path: join(OUT, "03-registry.png") });
 report.shots.push(join(OUT, "03-registry.png"));
 

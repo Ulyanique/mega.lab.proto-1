@@ -37,6 +37,10 @@ export const repos = pgTable("repos", {
   ignored: boolean("ignored").notNull().default(false),
   enrichedPushedAt: timestamp("enriched_pushed_at", { withTimezone: true }),
   classificationVersion: integer("classification_version").notNull().default(0),
+  classificationEvidence: jsonb("classification_evidence")
+    .$type<{ method: "name" | "description" | "manifest" | "source" | "none"; confidence: "high" | "medium" | "unknown"; signals: string[] }>()
+    .notNull()
+    .default({ method: "none", confidence: "unknown", signals: [] }),
   ingestedPushedAt: timestamp("ingested_pushed_at", { withTimezone: true }),
   firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),

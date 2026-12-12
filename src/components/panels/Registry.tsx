@@ -246,6 +246,10 @@ export default function Registry(_props: { panelId?: string }) {
 }
 
 function RepoRowView({ r, open, toggle, maxScore, fresh }: { r: RepoRow; open: boolean; toggle: () => void; maxScore: number; fresh: boolean }) {
+  const evidence = r.classificationEvidence ?? { method: "none", confidence: "unknown", signals: [] };
+  const methodLabel = { name: "имя", description: "описание", manifest: "манифест", source: "исходники", none: "нет данных" }[evidence.method] ?? "нет данных";
+  const confidenceLabel = { high: "высокая", medium: "средняя", unknown: "не определена" }[evidence.confidence] ?? "не определена";
+  const evidenceSignals = Array.isArray(evidence.signals) ? evidence.signals : [];
   return (
     <>
       <tr
@@ -277,6 +281,10 @@ function RepoRowView({ r, open, toggle, maxScore, fresh }: { r: RepoRow; open: b
           <td colSpan={6} style={{ whiteSpace: "normal", background: "#0a0a0c" }}>
             <div className="py-1">
               <div>{r.description ?? <span className="dim">без описания</span>}</div>
+              <div className="dim">
+                классификация: {methodLabel} · уверенность {confidenceLabel}
+                {evidenceSignals.length > 0 ? ` · ${evidenceSignals.join(" · ")}` : " · основание не распознано"}
+              </div>
               {r.lastCommit && <div className="dim">последний коммит: {r.lastCommit}</div>}
               <div className="dim">
                 оценка: {Object.entries(r.scoreParts).map(([k, v]) => `${k} ${v}`).join(" · ")} · размер {r.size} КБ{r.itemCount ? ` · образцов ${r.itemCount}` : ""}

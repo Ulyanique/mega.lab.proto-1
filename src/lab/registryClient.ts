@@ -1,6 +1,7 @@
 "use client";
 import { create } from "zustand";
 import { refreshLists } from "./library";
+import type { ClassificationEvidence } from "@/lib/registry/classify";
 
 export interface RepoRow {
   name: string;
@@ -12,6 +13,7 @@ export interface RepoRow {
   kind: string;
   family: string;
   iteration: number | null;
+  classificationEvidence: ClassificationEvidence;
   capabilities: string[];
   stack: string[];
   score: number;

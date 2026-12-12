@@ -81,7 +81,7 @@ export function classify(name: string, description: string | null): Classified {
 }
 
 /** Bump to trigger one safe manifest re-scan of existing repositories. */
-export const CLASSIFICATION_VERSION = 2;
+export const CLASSIFICATION_VERSION = 3;
 
 interface ManifestRule {
   kind: Kind;
@@ -107,23 +107,41 @@ const manifestRules: ManifestRule[] = [
   { kind: "labs", capabilities: ["graph/1"], keywords: ["node-graph-editor", "visual-programming-lab"], scripts: [/^(?:lab|graph):(?:build|dev|test)$/], phrases: [/\b(?:node graph editor|visual programming lab)\b/i], sourcePatterns: [/node[-/_. ]?graph/i, /visual[-/_. ]?programming/i] },
 ];
 
-/**
- * Infer a role from inert package metadata only. Script values are inspected as
- * strings; no package script, module, or provider code is ever executed.
- * Ambiguous generic clues are deliberately ignored.
- */
-export function classifyFromManifest(
+export type ClassificationMethod = "name" | "description" | "manifest" | "source" | "none";
+export type ClassificationConfidence = "high" | "medium" | "unknown";
+
+export interface ClassificationEvidence {
+  method: ClassificationMethod;
+  confidence: ClassificationConfidence;
+  signals: string[];
+}
+
+export interface ClassificationAssessment {
+  classification: Classified;
+  evidence: ClassificationEvidence;
+}
+
+function safeEvidence(value: string) {
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 96);
+}
+
+/** Return a conservative classification together with short, display-safe reasons. */
+export function classifyWithEvidence(
   name: string,
   description: string | null,
   pkg: Record<string, unknown> | null,
   sourceEvidence = "",
-): Classified {
-  const baseline = classify(name, description);
-  if (baseline.kind !== "other") return baseline;
-  const manifest = pkg ?? {};
+): ClassificationAssessment {
+  const byName = classify(name, null);
+  if (byName.kind !== "other") {
+    return { classification: byName, evidence: { method: "name", confidence: "high", signals: ["name rule matched"] } };
+  }
 
-  const family = baseline.family;
-  const iteration = baseline.iteration;
+  const baseline = classify(name, description);
+  if (baseline.kind !== "other") {
+    return { classification: baseline, evidence: { method: "description", confidence: "medium", signals: ["description rule matched"] } };
+  }
+  const manifest = pkg ?? {};
   const keywords = Array.isArray(manifest.keywords)
     ? manifest.keywords.filter((value): value is string => typeof value === "string").map((value) => value.toLowerCase())
     : [];
@@ -139,19 +157,53 @@ export function classifyFromManifest(
     .replace(/[._/-]+/g, " ");
 
   const scores = manifestRules.map((rule) => {
-    let score = 0;
-    if (keywords.some((keyword) => rule.keywords.includes(keyword))) score += 4;
-    if (scripts.some((script) => rule.scripts.some((pattern) => pattern.test(script)))) score += 3;
-    if (rule.phrases.some((pattern) => pattern.test(phraseText))) score += 3;
-    if (rule.dependencies && dependencies.some((dependency) => rule.dependencies!.some((pattern) => pattern.test(dependency)))) score += 3;
-    if (rule.sourcePatterns?.some((pattern) => pattern.test(sourceEvidence))) score += 3;
-    return { rule, score };
+    const matchedKeywords = keywords.filter((keyword) => rule.keywords.includes(keyword));
+    const matchedScripts = scripts.filter((script) => rule.scripts.some((pattern) => pattern.test(script)));
+    const matchedDependencies = rule.dependencies
+      ? dependencies.filter((dependency) => rule.dependencies!.some((pattern) => pattern.test(dependency)))
+      : [];
+    const matchedPhrase = rule.phrases.some((pattern) => pattern.test(phraseText));
+    const matchedSource = rule.sourcePatterns?.flatMap((pattern) => {
+      const match = pattern.exec(sourceEvidence);
+      return match?.[0] ? [safeEvidence(match[0])] : [];
+    }) ?? [];
+    const score =
+      (matchedKeywords.length ? 4 : 0) +
+      (matchedScripts.length ? 3 : 0) +
+      (matchedPhrase ? 3 : 0) +
+      (matchedDependencies.length ? 3 : 0) +
+      (matchedSource.length ? 3 : 0);
+    const signals = [
+      ...matchedKeywords.slice(0, 2).map((keyword) => `keyword: ${safeEvidence(keyword)}`),
+      ...matchedScripts.slice(0, 2).map((script) => `script key: ${safeEvidence(script)}`),
+      ...matchedDependencies.slice(0, 2).map((dependency) => `dependency: ${safeEvidence(dependency)}`),
+      ...(matchedPhrase ? ["package metadata phrase matched"] : []),
+      ...matchedSource.slice(0, 2).map((match) => `source marker: ${match}`),
+    ];
+    const strongSignal = matchedKeywords.length > 0 || matchedScripts.length > 0 || matchedDependencies.length > 0;
+    const signalGroups = [matchedKeywords.length, matchedScripts.length, matchedDependencies.length, matchedPhrase ? 1 : 0, matchedSource.length]
+      .filter((count) => count > 0).length;
+    return { rule, score, signals: signals.slice(0, 4), strongSignal, signalGroups, hasSource: matchedSource.length > 0 };
   }).sort((a, b) => b.score - a.score);
 
   const best = scores[0];
   const second = scores[1];
-  if (!best || best.score < 3 || (second && best.score - second.score < 2)) return baseline;
-  return { kind: best.rule.kind, capabilities: best.rule.capabilities, family, iteration };
+  if (!best || best.score < 3 || (second && best.score - second.score < 2)) {
+    return { classification: baseline, evidence: { method: "none", confidence: "unknown", signals: [] } };
+  }
+  const classification = { kind: best.rule.kind, capabilities: best.rule.capabilities, family: baseline.family, iteration: baseline.iteration };
+  const method: ClassificationMethod = best.hasSource && !best.strongSignal ? "source" : "manifest";
+  const confidence: ClassificationConfidence = best.strongSignal || best.signalGroups > 1 ? "high" : "medium";
+  return { classification, evidence: { method, confidence, signals: best.signals } };
+}
+
+export function classifyFromManifest(
+  name: string,
+  description: string | null,
+  pkg: Record<string, unknown> | null,
+  sourceEvidence = "",
+): Classified {
+  return classifyWithEvidence(name, description, pkg, sourceEvidence).classification;
 }
 
 export function detectStack(

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classify, classifyFromManifest } from "./classify";
+import { classify, classifyFromManifest, classifyWithEvidence } from "./classify";
 
 test("manifest classification uses specific package keywords without executing package scripts", () => {
   const result = classifyFromManifest("unknown-tool", null, {
@@ -32,6 +32,21 @@ test("manifest classification preserves existing name classification and family 
   assert.deepEqual(result, expected);
   assert.equal(result.family, "parts.lab");
   assert.equal(result.iteration, 4);
+});
+
+test("classification evidence explains name, manifest, and source decisions", () => {
+  const byName = classifyWithEvidence("parts.lab.proto-4", null, null);
+  assert.deepEqual(byName.evidence, { method: "name", confidence: "high", signals: ["name rule matched"] });
+
+  const byManifest = classifyWithEvidence("unknown", null, { keywords: ["procmat"] });
+  assert.equal(byManifest.evidence.method, "manifest");
+  assert.equal(byManifest.evidence.confidence, "high");
+  assert.deepEqual(byManifest.evidence.signals, ["keyword: procmat"]);
+
+  const bySource = classifyWithEvidence("unknown", null, null, "src/lib/procmat/library/wood.ts");
+  assert.equal(bySource.evidence.method, "source");
+  assert.equal(bySource.evidence.confidence, "medium");
+  assert.ok(bySource.evidence.signals[0].startsWith("source marker:"));
 });
 
 test("static source paths can classify repositories without package manifests", () => {
