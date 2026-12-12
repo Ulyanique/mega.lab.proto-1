@@ -2,12 +2,15 @@ import { db, ensureSchema } from "@/db";
 import { providerPins, repos } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { CONTRACTS } from "@/lab/contracts";
-import { isRecord, readJsonBody } from "@/lib/http";
+import { isRecord, isSameOriginRequest, readJsonBody } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
 /** Закрепить провайдера для возможности; repo = null — вернуть автоматический выбор. */
 export async function POST(req: Request) {
+  if (!isSameOriginRequest(req)) {
+    return Response.json({ ok: false, error: "same-origin request required" }, { status: 403 });
+  }
   const parsed = await readJsonBody(req, 16_384);
   if (!parsed.ok) {
     return Response.json({ ok: false, error: parsed.status === 413 ? "request too large" : "invalid JSON" }, { status: parsed.status });

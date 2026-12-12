@@ -1,7 +1,7 @@
 import { db, ensureSchema } from "@/db";
 import { workspaces } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
-import { isRecord, readJsonBody } from "@/lib/http";
+import { isRecord, isSameOriginRequest, readJsonBody } from "@/lib/http";
 import { validLayout } from "@/lab/layout";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +37,9 @@ export async function GET(req: Request) {
 }
 
 export async function PUT(req: Request) {
+  if (!isSameOriginRequest(req)) {
+    return Response.json({ ok: false, error: "same-origin request required" }, { status: 403 });
+  }
   const parsed = await readJsonBody(req, MAX_BODY_BYTES);
   if (!parsed.ok) {
     return Response.json(
@@ -73,6 +76,9 @@ export async function PUT(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!isSameOriginRequest(req)) {
+    return Response.json({ ok: false, error: "same-origin request required" }, { status: 403 });
+  }
   const name = new URL(req.url).searchParams.get("name");
   if (!name || name.length > MAX_NAME_LENGTH) return Response.json({ ok: false, error: "invalid name" }, { status: 400 });
   try {

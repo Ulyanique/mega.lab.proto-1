@@ -70,8 +70,10 @@ npm run build && npm start
   (`?wait=0` — не держать соединение, `?force=1` — перечитать каталоги, даже если `pushed_at` не менялся).
   Для браузера требуется same-origin `Origin`; внешнему cron — `Authorization: Bearer <LAB_SYNC_SECRET>`.
 - `GET /api/catalog?kind=part|material[&id=]` — образцы от лучшего поставщика.
-- `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства.
-- `POST /api/registry/pin` — закрепить/открепить поставщика контракта.
+- `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства; `PUT`/`DELETE` принимают только same-origin запросы.
+- `POST /api/registry/pin` — закрепить/открепить поставщика контракта (same-origin only).
+
+Same-origin проверки защищают браузерные операции от межсайтовой подделки запросов, но не являются пользовательской авторизацией.
 
 ## Разработка
 ```bash
