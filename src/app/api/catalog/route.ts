@@ -5,13 +5,16 @@ import { and, eq } from "drizzle-orm";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/catalog?kind=part|material            — список (без тел)
- * GET /api/catalog?kind=material&id=metal_copper — тело образца (от лучшего поставщика)
+ * GET /api/catalog?kind=part|material|table      — список (без тел)
+ * GET /api/catalog?kind=material|table&id=...    — тело образца (от лучшего поставщика)
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind") ?? "part";
   const id = url.searchParams.get("id");
+  if (kind !== "part" && kind !== "material" && kind !== "table") {
+    return Response.json({ error: "kind must be part, material, or table" }, { status: 400 });
+  }
   try {
     await ensureSchema();
     const repoRows = await db.select({ name: repos.name, score: repos.score }).from(repos);
@@ -43,7 +46,7 @@ export async function GET(req: Request) {
       if (!cur || (score.get(r.repo) ?? 0) > (score.get(cur.repo) ?? 0)) best.set(r.itemId, r);
     }
     return Response.json({ items: [...best.values()].sort((a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name)) });
-  } catch (e) {
-    return Response.json({ items: [], error: String(e) });
+  } catch {
+    return Response.json({ error: "catalog storage unavailable" }, { status: 503 });
   }
 }

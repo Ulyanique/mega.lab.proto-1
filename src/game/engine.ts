@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createFx, type FxHandle } from "@/lab/fx";
-import { matToThree, meshToGeometry } from "@/lab/bridge";
+import { disposeTemporaryGeometry, meshToGeometry, releaseMaterial, retainMaterial } from "@/lab/bridge";
 import { fbm, clamp01, smoothstep } from "@/lab/noise";
 import { buildPart } from "@/lab/parts";
 import { makeRaster, meanLuma, normalFromHeight, toGray } from "@/lab/raster";
@@ -277,8 +277,11 @@ export class Game {
 
   /** Контракт material/1 → детальная текстура и нормали терраина. */
   setMaterial(m: MatData | null) {
-    this.published = m;
-    this.monoMat = m ? matToThree(m) : null;
+    if (this.published !== m) {
+      releaseMaterial(this.published);
+      this.published = m;
+      this.monoMat = m ? retainMaterial(m) : null;
+    }
     let src: Raster | null = m?.albedo ?? null;
     if (!src) {
       src = makeRaster(256, 256, 1);
@@ -673,6 +676,7 @@ export class Game {
       const size = raw.boundingBox!.getSize(new THREE.Vector3());
       const center = raw.boundingBox!.getCenter(new THREE.Vector3());
       const geo = raw.clone().translate(-center.x, -center.y, -center.z);
+      disposeTemporaryGeometry(md);
       const maxDim = Math.max(size.x, size.y, size.z);
       info = { geo, scale: s.target / maxDim, size, center };
       this.monoMeshes.set(type, info);
@@ -691,6 +695,7 @@ export class Game {
       const sz = geo.boundingBox!.getSize(new THREE.Vector3());
       const cen = geo.boundingBox!.getCenter(new THREE.Vector3());
       ic = { geo: geo.clone().translate(-cen.x, -cen.y, -cen.z), k: 0.55 / Math.max(sz.x, sz.y, sz.z) };
+      disposeTemporaryGeometry(md);
       this.itemGeos.set(kind, ic);
     }
     const mesh = new THREE.Mesh(ic.geo, this.itemMat);
@@ -884,6 +889,7 @@ export class Game {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     window.removeEventListener("keydown", this.onKey);
@@ -895,7 +901,22 @@ export class Game {
     this.clearChunks();
     this.fires.forEach((f) => f.fx.forEach((x) => x.dispose()));
     this.weatherFx?.dispose();
+    releaseMaterial(this.published);
+    this.published = null;
+    this.terrainMat.map?.dispose();
+    this.terrainMat.normalMap?.dispose();
     this.terrainMat.dispose();
+    this.waterTex?.dispose();
+    this.water.geometry.dispose();
+    (this.water.material as THREE.Material).dispose();
+    this.sky.geometry.dispose();
+    (this.sky.material as THREE.Material).dispose();
+    Object.values(this.geo).forEach((geometry) => geometry.dispose());
+    for (const info of this.monoMeshes.values()) info.geo.dispose();
+    for (const info of this.itemGeos.values()) info.geo.dispose();
+    this.treeMat.dispose();
+    this.itemMat.dispose();
+    this.defaultMonoMat.dispose();
     this.pmrem.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

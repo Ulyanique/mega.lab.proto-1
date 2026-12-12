@@ -1,16 +1,22 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "mega-lab",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run lint",
+    "test:visual": "node scripts/visual-check.mjs",
+    "seed:catalog": "node scripts/fetch-catalog.mjs",
+    "db:push": "drizzle-kit push",
+    "test": "tsx --test scripts/catalog-seed-utils.test.mjs src/app/api/mutations.test.ts src/lib/http.test.ts src/lib/github-webhook.test.ts src/lib/registry/catalog-validation.test.ts src/lib/registry/ingest.test.ts src/lib/registry/remote-text.test.ts src/lab/bridge.test.ts src/lab/engine.test.ts src/lab/graph-validation.test.ts src/lab/layout.test.ts src/lab/exporters.test.ts src/lab/nodes.test.ts src/lab/parts.test.ts src/lab/procmat.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",
     "@types/three": "^0.170.0",
+    "ajv": "^8.20.0",
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
     "next": "16.4.6",
@@ -21,6 +27,7 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@sparticuz/chromium": "^131.0.1",
     "@tailwindcss/postcss": "4.1.17",
     "@types/node": "22.19.15",
     "@types/pg": "8.18.0",
@@ -29,8 +36,15 @@
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
+    "playwright-core": "^1.66.0",
     "postcss": "8.5.23",
     "tailwindcss": "4.1.17",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    }
   }
 }

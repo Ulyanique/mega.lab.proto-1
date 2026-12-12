@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
       # Сборка без DATABASE_URL: проверяем режим встроенной PGlite.
       - name: Build
         run: npm run build
@@ -55,7 +58,7 @@ jobs:
       - name: Seed catalog + API smoke
         run: |
           set -euo pipefail
-          curl -fsS -X POST 'http://127.0.0.1:3100/api/registry/sync?wait=1' | tee /tmp/sync.json
+          curl -fsS -X POST -H 'Origin: http://127.0.0.1:3100' 'http://127.0.0.1:3100/api/registry/sync?wait=1' | tee /tmp/sync.json
           node -e "const s=require('/tmp/sync.json'); if(!s.ok){console.error('sync failed',s);process.exit(1)}"
           curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=part' > /tmp/parts.json
           curl -fsS 'http://127.0.0.1:3100/api/catalog?kind=material' > /tmp/mats.json

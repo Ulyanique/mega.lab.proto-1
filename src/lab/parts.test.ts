@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildPart, buildPrimitive, heightMesh, nativeFamilyFor, PART_FAMILIES } from "./parts";
+import type { MeshData } from "./types";
+
+function assertValidMesh(mesh: MeshData) {
+  const vertices = mesh.pos.length / 3;
+  assert.ok(vertices > 0, `${mesh.name}: expected vertices`);
+  assert.equal(mesh.pos.length % 3, 0, `${mesh.name}: position triples`);
+  assert.equal(mesh.nor.length, mesh.pos.length, `${mesh.name}: one normal per vertex`);
+  assert.equal(mesh.uv.length, vertices * 2, `${mesh.name}: one UV pair per vertex`);
+  assert.equal(mesh.idx.length % 3, 0, `${mesh.name}: triangle indices`);
+  assert.ok([...mesh.pos, ...mesh.nor, ...mesh.uv].every(Number.isFinite), `${mesh.name}: finite attributes`);
+  assert.ok(mesh.idx.every((index) => index < vertices), `${mesh.name}: index in range`);
+}
+
+test("native provider matching distinguishes exact and approximate ISO families", () => {
+  assert.deepEqual(nativeFamilyFor("catalog/iso4014"), { family: 0, exact: true });
+  assert.deepEqual(nativeFamilyFor("iso4035"), { family: 2, exact: false });
+  assert.deepEqual(nativeFamilyFor("dgbb"), { family: 5, exact: true });
+  assert.deepEqual(nativeFamilyFor("bearing_dgbb"), { family: 5, exact: true });
+  assert.equal(nativeFamilyFor("dgbb_inner_ring"), null);
+  assert.equal(nativeFamilyFor("unknown-widget"), null);
+});
+
+test("every native part family produces a finite indexed mesh", () => {
+  assert.equal(PART_FAMILIES.length, 9);
+  for (let family = 0; family < PART_FAMILIES.length; family++) {
+    const mesh = buildPart({ family, size: 0, length: 12, bearing: 0, teeth: 12, module: 0, width: 5 });
+    assertValidMesh(mesh);
+  }
+});
+
+test("primitive meshes and height grids satisfy mesh/1 buffer invariants", () => {
+  for (let kind = 0; kind < 6; kind++) assertValidMesh(buildPrimitive(kind, 2, 3, 4));
+
+  const grid = heightMesh((u, v) => u + v, 2, 10, 2);
+  assertValidMesh(grid);
+  assert.equal(grid.pos.length / 3, 9);
+  assert.equal(grid.idx.length, 24);
+  assert.equal(grid.pos[1], 0);
+  assert.equal(grid.pos[(2 * 3 + 2) * 3 + 1], 20);
+});
