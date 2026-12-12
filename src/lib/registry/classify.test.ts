@@ -34,6 +34,14 @@ test("manifest classification preserves existing name classification and family 
   assert.equal(result.iteration, 4);
 });
 
+test("static source paths can classify repositories without package manifests", () => {
+  const result = classifyFromManifest("unlabeled-project", null, null, "src/lib/procmat/library/wood.ts");
+  assert.equal(result.kind, "materials");
+  assert.deepEqual(result.capabilities, ["material/1", "tex/1"]);
+  assert.equal(classifyFromManifest("unlabeled-project", null, null, "../lib/procmat/graph").kind, "materials");
+  assert.equal(classifyFromManifest("unlabeled-project", null, null, "src/engine/presets.ts src/engine/particles.ts").kind, "fx");
+});
+
 test("generic or conflicting manifest clues remain unclassified", () => {
   assert.equal(classifyFromManifest("unknown", null, { dependencies: { three: "^0.1.0" } }).kind, "other");
   assert.equal(

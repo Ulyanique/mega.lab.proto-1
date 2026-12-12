@@ -3,7 +3,13 @@ import { db, ensureSchema } from "@/db";
 import { catalogItems, repoEvents, repos, syncRuns } from "@/db/schema";
 import { CLASSIFICATION_VERSION, classify, classifyFromManifest, detectStack } from "./classify";
 import { ingestMaterials, ingestParts } from "./ingest";
-import { GH, ghJson, OWNER, pool, rateSnapshot, rawText, type GhRepo } from "./github";
+import { GH, ghJson, OWNER, pool, rateSnapshot, rawText, type GhRepo, type TreeResp } from "./github";
+import {
+  extractStaticImports,
+  MAX_SOURCE_FILE_BYTES,
+  MAX_SOURCE_FILES_TO_READ_PER_REPO,
+  selectSourcePaths,
+} from "./source-analysis";
 import { rescore } from "./score";
 import { seedCatalogIfEmpty } from "./seed";
 import snapshot from "./snapshot.json";
@@ -19,6 +25,7 @@ export interface SyncResult {
 }
 
 const syncState = globalThis as typeof globalThis & { __labSync?: Promise<SyncResult> | null };
+const MAX_SOURCE_SCAN_REPOS_PER_SYNC = 4;
 
 /**
  * Один синк за раз: повторные вызовы подхватывают идущий.
@@ -128,10 +135,17 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
     const byName = new Map(fresh.map((r) => [r.name, r]));
 
     // 3. обогащение: стек (package.json / Cargo.toml)
+    const sourceScanNames = new Set(
+      fresh
+        .filter((r) => !r.ignored && r.classificationVersion < CLASSIFICATION_VERSION && classify(r.name, r.description).kind === "other")
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, MAX_SOURCE_SCAN_REPOS_PER_SYNC)
+        .map((r) => r.name),
+    );
     const toEnrich = fresh.filter(
       (r) =>
         !r.ignored &&
-        (r.classificationVersion < CLASSIFICATION_VERSION ||
+        (sourceScanNames.has(r.name) ||
           !r.enrichedPushedAt ||
           !r.pushedAt ||
           r.enrichedPushedAt.getTime() !== r.pushedAt.getTime()),
@@ -148,7 +162,38 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
         pkg = null;
       }
       const stack = detectStack(r.language, r.description, pkg, cargoTxt !== null, cargoTxt);
-      const classified = classifyFromManifest(r.name, r.description, pkg);
+      let classified = classifyFromManifest(r.name, r.description, pkg);
+      let classificationVersion = r.classificationVersion;
+      if (sourceScanNames.has(r.name)) {
+        if (classified.kind !== "other") {
+          classificationVersion = CLASSIFICATION_VERSION;
+        } else {
+          const tree = await ghJson<TreeResp>(
+            `${GH}/repos/${OWNER}/${r.name}/git/trees/${encodeURIComponent(r.defaultBranch)}?recursive=1`,
+          );
+          if (tree && !tree.truncated && Array.isArray(tree.tree)) {
+            const sourcePaths = selectSourcePaths(tree.tree);
+            const pathClassification = classifyFromManifest(r.name, r.description, pkg, sourcePaths.join("\n"));
+            if (pathClassification.kind !== "other" || sourcePaths.length === 0) {
+              classified = pathClassification;
+              classificationVersion = CLASSIFICATION_VERSION;
+            } else {
+              const readLimit = rateSnapshot().rawBlocked ? 2 : MAX_SOURCE_FILES_TO_READ_PER_REPO;
+              const pathsToRead = sourcePaths.slice(0, readLimit);
+              const sourceTexts = await pool(pathsToRead, 2, (path) => rawText(r.name, r.defaultBranch, path, MAX_SOURCE_FILE_BYTES));
+              if (sourceTexts.every((text): text is string => text !== null)) {
+                const evidence = [...sourcePaths, ...sourceTexts.flatMap(extractStaticImports)].join("\n");
+                classified = classifyFromManifest(r.name, r.description, pkg, evidence);
+                classificationVersion = CLASSIFICATION_VERSION;
+              }
+            }
+          }
+        }
+      }
+      // Keep a previous source-derived result when a normal commit refresh lacks new manifest evidence.
+      if (classified.kind === "other" && r.kind !== "other") {
+        classified = { kind: r.kind as typeof classified.kind, capabilities: r.capabilities, family: r.family, iteration: r.iteration };
+      }
       await db
         .update(repos)
         .set({
@@ -158,11 +203,11 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
           iteration: classified.iteration,
           stack,
           enrichedPushedAt: r.pushedAt,
-          classificationVersion: CLASSIFICATION_VERSION,
+          classificationVersion,
         })
         .where(eq(repos.name, r.name));
     });
-    say(`стек определён: ${toEnrich.length}`);
+    say(`метаданные обработаны: ${toEnrich.length}, проверок содержимого запланировано: ${sourceScanNames.size}`);
 
     // 4. последние коммиты (по бюджету лимита API)
     const budget = Math.max(0, Math.min(process.env.GITHUB_TOKEN ? 60 : 8, (rateSnapshot().remaining ?? 0) - 15));

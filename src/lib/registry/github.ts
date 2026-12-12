@@ -2,7 +2,7 @@
  * Доступ к GitHub: REST API, raw-файлы и запасной путь через Contents API.
  * Модуль ничего не знает про БД и про то, как используется контент.
  */
-import { MAX_REMOTE_JSON_BYTES, readRemoteText } from "./remote-text";
+import { MAX_REMOTE_JSON_BYTES, MAX_REMOTE_TEXT_BYTES, readRemoteText } from "./remote-text";
 
 export const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
 export const GH = "https://api.github.com";
@@ -52,7 +52,7 @@ export async function ghJson<T>(url: string): Promise<T | null> {
 /** raw.githubusercontent.com может быть недоступен (корпоративный прокси, фильтр) — тогда читаем через API. */
 let rawHostBlocked = false;
 
-export async function rawText(repo: string, branch: string, path: string): Promise<string | null> {
+export async function rawText(repo: string, branch: string, path: string, maxBytes = MAX_REMOTE_TEXT_BYTES): Promise<string | null> {
   if (offline) return null;
   if (!rawHostBlocked) {
     try {
@@ -60,17 +60,17 @@ export async function rawText(repo: string, branch: string, path: string): Promi
         signal: AbortSignal.timeout(20000),
         cache: "no-store",
       });
-      if (res.ok) return await readRemoteText(res);
+      if (res.ok) return await readRemoteText(res, maxBytes);
       // 404 — файла нет, это не повод переключаться на другой источник
       if (res.status !== 404) rawHostBlocked = true;
     } catch {
       rawHostBlocked = true;
     }
   }
-  return contentsApiText(repo, branch, path);
+  return contentsApiText(repo, branch, path, maxBytes);
 }
 
-async function contentsApiText(repo: string, branch: string, path: string): Promise<string | null> {
+async function contentsApiText(repo: string, branch: string, path: string, maxBytes: number): Promise<string | null> {
   try {
     const res = await fetch(`${GH}/repos/${OWNER}/${repo}/contents/${encodeURI(path)}?ref=${encodeURIComponent(branch)}`, {
       headers: { ...ghHeaders(), Accept: "application/vnd.github.raw" },
@@ -80,7 +80,7 @@ async function contentsApiText(repo: string, branch: string, path: string): Prom
     const rem = res.headers.get("x-ratelimit-remaining");
     if (rem !== null) rateRemaining = Number(rem);
     if (!res.ok) return null;
-    return await readRemoteText(res);
+    return await readRemoteText(res, maxBytes);
   } catch {
     return null;
   }
@@ -101,7 +101,8 @@ export async function pool<T, R>(items: T[], limit: number, fn: (x: T) => Promis
 
 /** Дерево репозитория из Git Trees API. */
 export interface TreeResp {
-  tree: { path: string; type: string }[];
+  tree: { path: string; type: string; size?: number }[];
+  truncated?: boolean;
 }
 
 /** Снимок лимитов API после последнего запроса (для логов и /api/registry). */

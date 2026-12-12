@@ -81,7 +81,7 @@ export function classify(name: string, description: string | null): Classified {
 }
 
 /** Bump to trigger one safe manifest re-scan of existing repositories. */
-export const CLASSIFICATION_VERSION = 1;
+export const CLASSIFICATION_VERSION = 2;
 
 interface ManifestRule {
   kind: Kind;
@@ -90,20 +90,21 @@ interface ManifestRule {
   scripts: RegExp[];
   phrases: RegExp[];
   dependencies?: RegExp[];
+  sourcePatterns?: RegExp[];
 }
 
 const manifestRules: ManifestRule[] = [
-  { kind: "parts", capabilities: ["part/1", "mesh/1"], keywords: ["parts-catalog", "cad-parts", "mechanical-parts"], scripts: [/^(?:catalog|parts|cad):(?:build|export|validate|sync)$/], phrases: [/\b(?:parts? catalog|cad parts?|mechanical parts?)\b/i] },
-  { kind: "materials", capabilities: ["material/1", "tex/1"], keywords: ["procedural-material", "procedural-materials", "procmat", "material-graph"], scripts: [/^(?:material|materials|procmat):(?:build|export|bake|validate)$/], phrases: [/\b(?:procmat|procedural materials?|material graph library)\b/i], dependencies: [/^(?:procmat|matgraph|material-graph)$/i] },
-  { kind: "fx", capabilities: ["fx/1", "graph/1"], keywords: ["fx-graph", "particle-system", "visual-effects"], scripts: [/^(?:fx|effects):(?:build|export|validate)$/], phrases: [/\b(?:fx graph|particle effects? engine|visual effects? graph)\b/i], dependencies: [/^(?:fxlab|fx-graph|particle-engine)$/i] },
-  { kind: "worlds", capabilities: ["world/1", "scene/1"], keywords: ["procedural-world", "planet-generator", "terrain-generator"], scripts: [/^(?:world|planet|terrain):(?:build|export|generate|validate)$/], phrases: [/\b(?:procedural worlds?|planet generator|terrain generator)\b/i], dependencies: [/^(?:procedural-world|planet-engine)$/i] },
-  { kind: "cinematic", capabilities: ["scene/1", "timeline/1"], keywords: ["cinematic", "timeline-editor"], scripts: [/^(?:timeline|cinematic):(?:build|export|render)$/], phrases: [/\b(?:cinematic|timeline editor)\b/i] },
-  { kind: "render", capabilities: ["render/1", "fx/1"], keywords: ["webgpu-renderer", "raytracer", "render-engine"], scripts: [/^(?:render|renderer):(?:build|export|test)$/], phrases: [/\b(?:webgpu renderer|ray tracer|render engine)\b/i] },
-  { kind: "image", capabilities: ["tex/1"], keywords: ["image-editor", "texture-painter"], scripts: [/^(?:image|texture):(?:build|export|paint)$/], phrases: [/\b(?:image editor|texture painter|image painting)\b/i] },
-  { kind: "scenes", capabilities: ["scene/1", "fx/1"], keywords: ["generative-art", "procedural-scene"], scripts: [/^(?:scene|scenes):(?:build|export|render)$/], phrases: [/\b(?:generative art|procedural scene generator)\b/i] },
-  { kind: "tools", capabilities: ["app/1"], keywords: ["cli-tool", "developer-tool"], scripts: [/^(?:cli|tool):(?:build|install|run)$/], phrases: [/\b(?:developer tool|command[- ]line tool|cli tool)\b/i] },
-  { kind: "game", capabilities: ["game/1", "world/1"], keywords: ["game-engine"], scripts: [/^game:(?:build|dev|test)$/], phrases: [/\bgame engine\b/i], dependencies: [/^(?:phaser|playcanvas|@babylonjs\/core)$/i] },
-  { kind: "labs", capabilities: ["graph/1"], keywords: ["node-graph-editor", "visual-programming-lab"], scripts: [/^(?:lab|graph):(?:build|dev|test)$/], phrases: [/\b(?:node graph editor|visual programming lab)\b/i] },
+  { kind: "parts", capabilities: ["part/1", "mesh/1"], keywords: ["parts-catalog", "cad-parts", "mechanical-parts"], scripts: [/^(?:catalog|parts|cad):(?:build|export|validate|sync)$/], phrases: [/\b(?:parts? catalog|cad parts?|mechanical parts?)\b/i], sourcePatterns: [/(?:^|\/)catalog\/parts(?:\/|$)/i, /(?:^|\/)cad[-_.]?parts?(?:\/|$)/i] },
+  { kind: "materials", capabilities: ["material/1", "tex/1"], keywords: ["procedural-material", "procedural-materials", "procmat", "material-graph"], scripts: [/^(?:material|materials|procmat):(?:build|export|bake|validate)$/], phrases: [/\b(?:procmat|procedural materials?|material graph library)\b/i], dependencies: [/^(?:procmat|matgraph|material-graph)$/i], sourcePatterns: [/procmat/i, /material[-/_. ]?(?:graph|library|engine)/i] },
+  { kind: "fx", capabilities: ["fx/1", "graph/1"], keywords: ["fx-graph", "particle-system", "visual-effects"], scripts: [/^(?:fx|effects):(?:build|export|validate)$/], phrases: [/\b(?:fx graph|particle effects? engine|visual effects? graph)\b/i], dependencies: [/^(?:fxlab|fx-graph|particle-engine)$/i], sourcePatterns: [/fxlab|fx[-/_. ]?graph/i, /particle[-/_. ]?engine/i, /engine\/(?:presets|particles)/i] },
+  { kind: "worlds", capabilities: ["world/1", "scene/1"], keywords: ["procedural-world", "planet-generator", "terrain-generator"], scripts: [/^(?:world|planet|terrain):(?:build|export|generate|validate)$/], phrases: [/\b(?:procedural worlds?|planet generator|terrain generator)\b/i], dependencies: [/^(?:procedural-world|planet-engine)$/i], sourcePatterns: [/procedural[-/_. ]?world/i, /planet(?:s)?\/(?:generator|terrain)/i, /terrain\/(?:generator|world)/i] },
+  { kind: "cinematic", capabilities: ["scene/1", "timeline/1"], keywords: ["cinematic", "timeline-editor"], scripts: [/^(?:timeline|cinematic):(?:build|export|render)$/], phrases: [/\b(?:cinematic|timeline editor)\b/i], sourcePatterns: [/cinematic/i, /timeline\/(?:editor|sequencer)/i] },
+  { kind: "render", capabilities: ["render/1", "fx/1"], keywords: ["webgpu-renderer", "raytracer", "render-engine"], scripts: [/^(?:render|renderer):(?:build|export|test)$/], phrases: [/\b(?:webgpu renderer|ray tracer|render engine)\b/i], sourcePatterns: [/webgpu|wgpu/i, /renderer\/(?:webgpu|ray|pipeline)/i, /ray[-/_. ]?trac/i] },
+  { kind: "image", capabilities: ["tex/1"], keywords: ["image-editor", "texture-painter"], scripts: [/^(?:image|texture):(?:build|export|paint)$/], phrases: [/\b(?:image editor|texture painter|image painting)\b/i], sourcePatterns: [/texture[-/_. ]?painter/i, /image[-/_. ]?editor/i, /raster[-/_. ]?draw/i] },
+  { kind: "scenes", capabilities: ["scene/1", "fx/1"], keywords: ["generative-art", "procedural-scene"], scripts: [/^(?:scene|scenes):(?:build|export|render)$/], phrases: [/\b(?:generative art|procedural scene generator)\b/i], sourcePatterns: [/generative[-/_. ]?art/i, /scene[-/_. ]?builder/i] },
+  { kind: "tools", capabilities: ["app/1"], keywords: ["cli-tool", "developer-tool"], scripts: [/^(?:cli|tool):(?:build|install|run)$/], phrases: [/\b(?:developer tool|command[- ]line tool|cli tool)\b/i], sourcePatterns: [/command[-/_. ]?line/i, /(?:^|\/)cli\/(?:index|main)/i] },
+  { kind: "game", capabilities: ["game/1", "world/1"], keywords: ["game-engine"], scripts: [/^game:(?:build|dev|test)$/], phrases: [/\bgame engine\b/i], dependencies: [/^(?:phaser|playcanvas|@babylonjs\/core)$/i], sourcePatterns: [/game[-/_. ]?engine/i, /(?:^|\/)(?:phaser|playcanvas|babylonjs)(?:\/|$)/i] },
+  { kind: "labs", capabilities: ["graph/1"], keywords: ["node-graph-editor", "visual-programming-lab"], scripts: [/^(?:lab|graph):(?:build|dev|test)$/], phrases: [/\b(?:node graph editor|visual programming lab)\b/i], sourcePatterns: [/node[-/_. ]?graph/i, /visual[-/_. ]?programming/i] },
 ];
 
 /**
@@ -111,24 +112,31 @@ const manifestRules: ManifestRule[] = [
  * strings; no package script, module, or provider code is ever executed.
  * Ambiguous generic clues are deliberately ignored.
  */
-export function classifyFromManifest(name: string, description: string | null, pkg: Record<string, unknown> | null): Classified {
+export function classifyFromManifest(
+  name: string,
+  description: string | null,
+  pkg: Record<string, unknown> | null,
+  sourceEvidence = "",
+): Classified {
   const baseline = classify(name, description);
-  if (!pkg || baseline.kind !== "other") return baseline;
+  if (baseline.kind !== "other") return baseline;
+  const manifest = pkg ?? {};
 
   const family = baseline.family;
   const iteration = baseline.iteration;
-  const keywords = Array.isArray(pkg.keywords)
-    ? pkg.keywords.filter((value): value is string => typeof value === "string").map((value) => value.toLowerCase())
+  const keywords = Array.isArray(manifest.keywords)
+    ? manifest.keywords.filter((value): value is string => typeof value === "string").map((value) => value.toLowerCase())
     : [];
-  const scripts = pkg.scripts && typeof pkg.scripts === "object" && !Array.isArray(pkg.scripts)
-    ? Object.keys(pkg.scripts as Record<string, unknown>).map((value) => value.toLowerCase())
+  const scripts = manifest.scripts && typeof manifest.scripts === "object" && !Array.isArray(manifest.scripts)
+    ? Object.keys(manifest.scripts as Record<string, unknown>).map((value) => value.toLowerCase())
     : [];
-  const dependencies = [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies]
+  const dependencies = [manifest.dependencies, manifest.devDependencies, manifest.peerDependencies]
     .filter((value): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value))
     .flatMap((value) => Object.keys(value).map((key) => key.toLowerCase()));
-  const phraseText = [pkg.name, pkg.description, description]
+  const phraseText = [manifest.name, manifest.description, description]
     .filter((value): value is string => typeof value === "string")
-    .join(" ");
+    .join(" ")
+    .replace(/[._/-]+/g, " ");
 
   const scores = manifestRules.map((rule) => {
     let score = 0;
@@ -136,6 +144,7 @@ export function classifyFromManifest(name: string, description: string | null, p
     if (scripts.some((script) => rule.scripts.some((pattern) => pattern.test(script)))) score += 3;
     if (rule.phrases.some((pattern) => pattern.test(phraseText))) score += 3;
     if (rule.dependencies && dependencies.some((dependency) => rule.dependencies!.some((pattern) => pattern.test(dependency)))) score += 3;
+    if (rule.sourcePatterns?.some((pattern) => pattern.test(sourceEvidence))) score += 3;
     return { rule, score };
   }).sort((a, b) => b.score - a.score);
 
