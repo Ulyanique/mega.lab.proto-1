@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { runSync } from "@/lib/registry/sync";
 import { readTextBody } from "@/lib/http";
+import { verifyGitHubSignature } from "@/lib/github-webhook";
 
 export const dynamic = "force-dynamic";
 const MAX_WEBHOOK_BYTES = 1_000_000;
@@ -18,10 +18,7 @@ export async function POST(req: Request) {
   }
   if (secret) {
     const signature = req.headers.get("x-hub-signature-256") ?? "";
-    const expected = `sha256=${createHmac("sha256", secret).update(body.value).digest("hex")}`;
-    const actualBytes = Buffer.from(signature);
-    const expectedBytes = Buffer.from(expected);
-    if (actualBytes.length !== expectedBytes.length || !timingSafeEqual(actualBytes, expectedBytes)) {
+    if (!verifyGitHubSignature(body.value, signature, secret)) {
       return Response.json({ ok: false }, { status: 401 });
     }
   }

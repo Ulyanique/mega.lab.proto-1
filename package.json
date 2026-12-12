@@ -11,7 +11,7 @@
     "test:visual": "node scripts/visual-check.mjs",
     "seed:catalog": "node scripts/fetch-catalog.mjs",
     "db:push": "drizzle-kit push",
-    "test": "tsx --test src/lib/http.test.ts src/lab/bridge.test.ts src/lab/engine.test.ts src/lab/exporters.test.ts src/lab/nodes.test.ts src/lab/parts.test.ts src/lab/procmat.test.ts"
+    "test": "tsx --test src/lib/http.test.ts src/lib/github-webhook.test.ts src/lab/bridge.test.ts src/lab/engine.test.ts src/lab/exporters.test.ts src/lab/nodes.test.ts src/lab/parts.test.ts src/lab/procmat.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",
