@@ -36,6 +36,7 @@ export const repos = pgTable("repos", {
   lastDiff: jsonb("last_diff").$type<{ added: number; removed: number; changed: number; total: number }>(),
   ignored: boolean("ignored").notNull().default(false),
   enrichedPushedAt: timestamp("enriched_pushed_at", { withTimezone: true }),
+  classificationVersion: integer("classification_version").notNull().default(0),
   ingestedPushedAt: timestamp("ingested_pushed_at", { withTimezone: true }),
   firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),

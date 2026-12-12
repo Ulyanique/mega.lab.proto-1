@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, ensureSchema } from "@/db";
 import { catalogItems, repoEvents, repos, syncRuns } from "@/db/schema";
-import { classify, detectStack } from "./classify";
+import { CLASSIFICATION_VERSION, classify, classifyFromManifest, detectStack } from "./classify";
 import { ingestMaterials, ingestParts } from "./ingest";
 import { GH, ghJson, OWNER, pool, rateSnapshot, rawText, type GhRepo } from "./github";
 import { rescore } from "./score";
@@ -129,7 +129,12 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
 
     // 3. обогащение: стек (package.json / Cargo.toml)
     const toEnrich = fresh.filter(
-      (r) => !r.ignored && (!r.enrichedPushedAt || !r.pushedAt || r.enrichedPushedAt.getTime() !== r.pushedAt.getTime()),
+      (r) =>
+        !r.ignored &&
+        (r.classificationVersion < CLASSIFICATION_VERSION ||
+          !r.enrichedPushedAt ||
+          !r.pushedAt ||
+          r.enrichedPushedAt.getTime() !== r.pushedAt.getTime()),
     );
     await pool(toEnrich, 8, async (r) => {
       const [pkgTxt, cargoTxt] = await Promise.all([
@@ -143,7 +148,19 @@ async function doSync(trigger: string, opts: { forceIngest?: boolean } = {}): Pr
         pkg = null;
       }
       const stack = detectStack(r.language, r.description, pkg, cargoTxt !== null, cargoTxt);
-      await db.update(repos).set({ stack, enrichedPushedAt: r.pushedAt }).where(eq(repos.name, r.name));
+      const classified = classifyFromManifest(r.name, r.description, pkg);
+      await db
+        .update(repos)
+        .set({
+          kind: classified.kind,
+          capabilities: classified.capabilities,
+          family: classified.family,
+          iteration: classified.iteration,
+          stack,
+          enrichedPushedAt: r.pushedAt,
+          classificationVersion: CLASSIFICATION_VERSION,
+        })
+        .where(eq(repos.name, r.name));
     });
     say(`стек определён: ${toEnrich.length}`);
 
