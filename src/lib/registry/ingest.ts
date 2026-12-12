@@ -1,12 +1,12 @@
 /**
- * Ингест каталогов: чтение part/1 и material/1 из репозиториев и запись в базу.
+ * Ингест каталогов: чтение part/1, material/1 и таблиц стандартов из репозиториев.
  * Возвращает дифф содержимого — по нему реестр понимает, что именно изменилось.
  */
 import { createHash } from "node:crypto";
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { catalogItems } from "@/db/schema";
-import { completeSnapshot, parseMaterialIndex, parseMaterialRecord, parsePartRecord } from "./catalog-validation";
+import { completeSnapshot, parseMaterialIndex, parseMaterialRecord, parsePartRecord, parseTableRecord } from "./catalog-validation";
 import { GH, ghJson, OWNER, pool, rawText, type TreeResp } from "./github";
 import snapshot from "./snapshot.json";
 
@@ -22,44 +22,68 @@ export interface IngestDiff {
 }
 
 export async function ingestParts(repo: string, branch: string, say: (s: string) => void): Promise<IngestDiff | null> {
-  const t = await ghJson<TreeResp>(`${GH}/repos/${OWNER}/${repo}/git/trees/${branch}?recursive=1`);
-  let files: { path: string }[];
-  if (t) {
-    files = t.tree.filter((x) => x.type === "blob" && /(^|\/)catalog\/(parts\/)?[^/]+\.json$/.test(x.path) && !NON_PART.test(x.path));
+  const tree = await ghJson<TreeResp>(`${GH}/repos/${OWNER}/${repo}/git/trees/${branch}?recursive=1`);
+  let partFiles: { path: string }[];
+  let tableFiles: { path: string }[];
+  if (tree) {
+    partFiles = tree.tree.filter((x) => x.type === "blob" && /(^|\/)catalog\/(parts\/)?[^/]+\.json$/.test(x.path) && !NON_PART.test(x.path));
+    tableFiles = tree.tree.filter((x) => x.type === "blob" && /(^|\/)catalog\/tables\/[^/]+\.json$/.test(x.path));
   } else {
-    const known = (snapshot.partFiles as Record<string, string[]>)[repo];
-    if (!known) {
-      say(`${repo}: дерево недоступно (лимит API), повтор в следующем цикле`);
+    const knownParts = (snapshot.partFiles as Record<string, string[]>)[repo];
+    const knownTables = (snapshot.tableFiles as Record<string, string[]> | undefined)?.[repo];
+    if (!knownParts || !knownTables) {
+      say(`${repo}: дерево недоступно, нет полного снимка списка деталей и таблиц — повтор в следующем цикле`);
       return null;
     }
-    say(`${repo}: дерево недоступно — использую список файлов из снимка`);
-    files = known.map((path) => ({ path }));
+    say(`${repo}: дерево недоступно — использую списки деталей и таблиц из снимка`);
+    partFiles = knownParts.map((path) => ({ path }));
+    tableFiles = knownTables.map((path) => ({ path }));
   }
-  const items = await pool(files, 8, async (f) => {
-    const txt = await rawText(repo, branch, f.path);
-    if (!txt) return null;
-    try {
-      const fallbackId = f.path.split("/").pop()!.replace(/\.json$/i, "");
-      const record = parsePartRecord(JSON.parse(txt) as unknown, fallbackId);
-      if (!record) return null;
-      return {
-        key: `${repo}:part:${record.itemId}`,
-        repo,
-        kind: "part",
-        ...record,
-        updatedAt: new Date(),
-      };
-    } catch {
-      return null;
-    }
-  });
-  const parsed = completeSnapshot(items);
-  if (!parsed) {
-    const validCount = items.filter((item) => item !== null).length;
-    say(`${repo}: каталог деталей прочитан частично (${validCount}/${files.length}); данные не заменены, повтор в следующем цикле`);
+
+  const [partCandidates, tableCandidates] = await Promise.all([
+    pool(partFiles, 8, async (file) => {
+      const text = await rawText(repo, branch, file.path);
+      if (!text) return null;
+      try {
+        const fallbackId = file.path.split("/").pop()!.replace(/\.json$/i, "");
+        const record = parsePartRecord(JSON.parse(text) as unknown, fallbackId);
+        if (!record) return null;
+        return { key: `${repo}:part:${record.itemId}`, repo, kind: "part", ...record, updatedAt: new Date() };
+      } catch {
+        return null;
+      }
+    }),
+    pool(tableFiles, 6, async (file) => {
+      const text = await rawText(repo, branch, file.path);
+      if (!text) return null;
+      try {
+        const fallbackId = file.path.split("/").pop()!.replace(/\.json$/i, "");
+        const record = parseTableRecord(JSON.parse(text) as unknown, fallbackId);
+        if (!record) return null;
+        return { key: `${repo}:table:${record.itemId}`, repo, kind: "table", ...record, updatedAt: new Date() };
+      } catch {
+        return null;
+      }
+    }),
+  ]);
+  const parts = completeSnapshot(partCandidates);
+  const tables = completeSnapshot(tableCandidates);
+  if (!parts || !tables) {
+    const validParts = partCandidates.filter((item) => item !== null).length;
+    const validTables = tableCandidates.filter((item) => item !== null).length;
+    say(`${repo}: каталог деталей/таблиц прочитан частично (${validParts}/${partFiles.length} деталей, ${validTables}/${tableFiles.length} таблиц); данные не заменены, повтор в следующем цикле`);
     return null;
   }
-  return await storeItems(repo, "part", parsed);
+
+  const partDiff = await storeItems(repo, "part", parts);
+  const tableDiff = await storeItems(repo, "table", tables);
+  return {
+    total: partDiff.total + tableDiff.total,
+    added: partDiff.added + tableDiff.added,
+    removed: partDiff.removed + tableDiff.removed,
+    changed: partDiff.changed + tableDiff.changed,
+    hash: createHash("sha1").update(partDiff.hash).update(tableDiff.hash).digest("hex"),
+  };
 }
 
 export async function ingestMaterials(repo: string, branch: string, say: (s: string) => void): Promise<IngestDiff | null> {
@@ -177,6 +201,8 @@ export async function storeItems(repo: string, kind: string, items: (typeof cata
   const keys = items.map((i) => i.key);
   if (keys.length) {
     await db.delete(catalogItems).where(and(eq(catalogItems.repo, repo), eq(catalogItems.kind, kind), notInArray(catalogItems.key, keys)));
+  } else {
+    await db.delete(catalogItems).where(and(eq(catalogItems.repo, repo), eq(catalogItems.kind, kind)));
   }
   return { total: items.length, added, removed, changed, hash: fingerprint };
 }

@@ -7,7 +7,11 @@
  * Запуск: `npm run seed:catalog`
  * Переменные: GITHUB_TOKEN (сильно повышает лимит), LAB_GITHUB_OWNER.
  */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import Ajv from "ajv";
+
+const tableSchema = JSON.parse(readFileSync(new URL("../schemas/catalog-table.schema.json", import.meta.url), "utf8"));
+const validateTable = new Ajv({ allErrors: true, strict: true }).compile(tableSchema);
 
 const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
 const H = { Accept: "application/vnd.github+json", "User-Agent": "mega-lab-seed" };
@@ -16,6 +20,7 @@ if (process.env.GITHUB_TOKEN) H.Authorization = `Bearer ${process.env.GITHUB_TOK
 /** Что тянем: роль + какие JSON-файлы считаем образцами. */
 const SOURCES = [
   { repo: "parts.lab.proto-4", kind: "part" },
+  { repo: "parts.lab.proto-4", kind: "table", revision: "240260ac1cbe803cae8fd6c16ab5e479f1b1a370" },
   { repo: "parts.lab.proto-3", kind: "part" },
   { repo: "parts.lab.proto-2", kind: "part" },
   { repo: "parts.lab.proto-1", kind: "part" },
@@ -33,13 +38,13 @@ async function api(path) {
   return res.json();
 }
 
-async function tree(repo) {
-  const data = await api(`/repos/${OWNER}/${repo}/git/trees/main?recursive=1`);
+async function tree(repo, ref = "main") {
+  const data = await api(`/repos/${OWNER}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
   return (data?.tree ?? []).filter((x) => x.type === "blob").map((x) => x.path);
 }
 
-async function file(repo, path) {
-  const res = await fetch(`https://api.github.com/repos/${OWNER}/${repo}/contents/${path}?ref=main`, {
+async function file(repo, path, ref = "main") {
+  const res = await fetch(`https://api.github.com/repos/${OWNER}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
     headers: { ...H, Accept: "application/vnd.github.raw" },
   });
   if (!res.ok) return null;
@@ -74,19 +79,40 @@ function normalizeMaterial(repo, json, fallbackId) {
   };
 }
 
+function normalizeTable(repo, path, json, revision) {
+  const fallbackId = path.split("/").pop().replace(/\.json$/, "");
+  const itemId = json.id ?? fallbackId;
+  if (!validateTable(json) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(itemId)) return null;
+  const cols = json.cols;
+  const rows = Object.values(json.rows);
+  if (rows.some((row) => row.length !== cols.length || row.some((value) => typeof value === "number" && !Number.isFinite(value)))) return null;
+  return {
+    repo,
+    kind: "table",
+    itemId,
+    name: json.title,
+    category: null,
+    meta: { source: json.source ?? null, cols, rows: rows.length, sourceCommit: revision, license: "MIT" },
+    data: json,
+  };
+}
+
 const items = [];
 const sources = [];
 
-for (const { repo, kind } of SOURCES) {
-  const paths = await tree(repo);
+for (const { repo, kind, revision } of SOURCES) {
+  const ref = revision || "main";
+  const paths = await tree(repo, ref);
   const targets =
     kind === "part"
       ? paths.filter((p) => /(^|\/)catalog\/(parts\/)?[^/]+\.json$/.test(p) && !NON_ITEM.test(p))
-      : paths.filter((p) => /^materials\/[^/]+\.json$/.test(p) && !/index\.json$/.test(p));
+      : kind === "table"
+        ? paths.filter((p) => /(^|\/)catalog\/tables\/[^/]+\.json$/.test(p))
+        : paths.filter((p) => /^materials\/[^/]+\.json$/.test(p) && !/index\.json$/.test(p));
 
   let taken = 0;
   for (const path of targets) {
-    const text = await file(repo, path);
+    const text = await file(repo, path, ref);
     if (!text) continue;
     let json;
     try {
@@ -97,14 +123,16 @@ for (const { repo, kind } of SOURCES) {
     const item =
       kind === "part"
         ? normalizePart(repo, path, json)
-        : Array.isArray(json.nodes)
-          ? normalizeMaterial(repo, json, path.replace(/^materials\//, "").replace(/\.json$/, ""))
-          : null;
+        : kind === "table"
+          ? normalizeTable(repo, path, json, revision)
+          : Array.isArray(json.nodes)
+            ? normalizeMaterial(repo, json, path.replace(/^materials\//, "").replace(/\.json$/, ""))
+            : null;
     if (!item) continue;
     items.push(item);
     taken++;
   }
-  sources.push({ repo, kind, items: taken });
+  sources.push({ repo, kind, items: taken, ...(revision ? { revision } : {}) });
   console.log(`${repo}: ${taken} образцов`);
 }
 

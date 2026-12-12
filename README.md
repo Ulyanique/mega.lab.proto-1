@@ -69,7 +69,7 @@ npm run build && npm start
 - `GET /api/registry/sync` — идёт ли синхронизация; `POST /api/registry/sync` — запустить
   (`?wait=0` — не держать соединение, `?force=1` — перечитать каталоги, даже если `pushed_at` не менялся).
   Для браузера требуется same-origin `Origin`; внешнему cron — `Authorization: Bearer <LAB_SYNC_SECRET>`.
-- `GET /api/catalog?kind=part|material[&id=]` — образцы от лучшего поставщика.
+- `GET /api/catalog?kind=part|material|table[&id=]` — образцы и стандартные размерные таблицы от лучшего поставщика.
 - `GET|PUT|DELETE /api/workspaces` — сохранённые рабочие пространства; `PUT`/`DELETE` принимают только same-origin запросы.
 - `POST /api/registry/pin` — закрепить/открепить поставщика контракта (same-origin only).
 
@@ -89,7 +89,7 @@ npm run seed:catalog   # пересобрать офлайн-снимок кат
 Правила разработки для людей и агентов — [AGENTS.md](./AGENTS.md): модульность, CI, визуальные тесты, работа с данными.
 
 Офлайн-режим (`LAB_GITHUB_OFFLINE=1`) вообще не ходит в сеть: реестр берётся из `snapshot.json`,
-каталог деталей и материалов — из `seed.json`, поэтому лаборатория открывается сразу после `npm ci && npm run dev`.
+каталог деталей, материалов и размерных таблиц — из `seed.json`, поэтому лаборатория открывается сразу после `npm ci && npm run dev`.
 Реестр сравнивает содержимое контрактных файлов между синками (`repos.content_hash`, `repos.last_diff`)
 и пишет в ленту событие `changed` — видно, *что именно* изменилось, а не только `pushed_at`.
 

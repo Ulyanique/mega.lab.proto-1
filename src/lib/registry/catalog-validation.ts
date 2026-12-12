@@ -2,6 +2,7 @@ import Ajv from "ajv";
 import materialIndexSchema from "../../../schemas/catalog-material-index.schema.json";
 import materialSchema from "../../../schemas/catalog-material.schema.json";
 import partSchema from "../../../schemas/catalog-part.schema.json";
+import tableSchema from "../../../schemas/catalog-table.schema.json";
 
 export interface ParsedCatalogRecord {
   itemId: string;
@@ -15,11 +16,31 @@ const ajv = new Ajv({ allErrors: true, strict: true });
 const validatePart = ajv.compile(partSchema);
 const validateMaterial = ajv.compile(materialSchema);
 const validateMaterialIndex = ajv.compile(materialIndexSchema);
+const validateTable = ajv.compile(tableSchema);
 const safeId = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 
 /** Keep the previous database snapshot intact if even one listed source file failed validation. */
 export function completeSnapshot<T>(records: readonly (T | null)[]): T[] | null {
   return records.some((record) => record === null) ? null : (records as T[]);
+}
+
+/** Validate a standard table, including row/column cardinality, before storing it. */
+export function parseTableRecord(raw: unknown, fallbackId: string): ParsedCatalogRecord | null {
+  if (!validateTable(raw) || !safeId(fallbackId)) return null;
+  const data = raw as Record<string, unknown>;
+  const itemId = typeof data.id === "string" ? data.id : fallbackId;
+  if (!safeId(itemId)) return null;
+  const columns = data.cols as string[];
+  const rows = data.rows as Record<string, unknown[]>;
+  const entries = Object.entries(rows);
+  if (entries.some(([, values]) => values.length !== columns.length || values.some((value) => typeof value === "number" && !Number.isFinite(value)))) return null;
+  return {
+    itemId,
+    name: data.title as string,
+    category: null,
+    meta: { source: data.source ?? null, cols: columns, rows: entries.length },
+    data,
+  };
 }
 
 /** Validate the external ID index before constructing material file paths. */

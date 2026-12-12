@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import seed from "./seed.json";
-import { completeSnapshot, parseMaterialIndex, parseMaterialRecord, parsePartRecord } from "./catalog-validation";
+import { completeSnapshot, parseMaterialIndex, parseMaterialRecord, parsePartRecord, parseTableRecord } from "./catalog-validation";
 
 test("partial source reads are rejected without replacing the prior catalog snapshot", () => {
   assert.deepEqual(completeSnapshot([{ id: "one" }, { id: "two" }]), [{ id: "one" }, { id: "two" }]);
@@ -38,6 +38,25 @@ test("part schema supports legacy string names and rejects malformed core metada
   assert.equal(parsePartRecord({ id: "valid" }, "x".repeat(129)), null);
 });
 
+test("standard tables require safe IDs and matching row/column widths", () => {
+  const table = parseTableRecord({
+    id: "hex_bolt",
+    title: "Hex bolt dimensions",
+    source: "ISO example",
+    cols: ["d", "P", "gost"],
+    rows: { M8: [8, 1.25, "ГОСТ 7798"], M10: [10, 1.5, "ГОСТ 7798"] },
+  }, "fallback");
+  assert.ok(table);
+  assert.equal(table.itemId, "hex_bolt");
+  assert.equal(table.name, "Hex bolt dimensions");
+  assert.deepEqual(table.meta, { source: "ISO example", cols: ["d", "P", "gost"], rows: 2 });
+
+  assert.equal(parseTableRecord({ title: "invalid", cols: ["d"], rows: { M8: [8, 1.25] } }, "table"), null);
+  assert.equal(parseTableRecord({ id: "../bad", title: "bad", cols: ["d"], rows: { M8: [8] } }, "table"), null);
+  assert.equal(parseTableRecord({ id: "bad", title: "bad", cols: ["d", "d"], rows: { M8: [8, 8] } }, "table"), null);
+  assert.equal(parseTableRecord({ id: "bad", title: "bad", cols: ["d"], rows: { M8: [Infinity] } }, "table"), null);
+});
+
 test("material index validates IDs before they become repository file paths", () => {
   assert.deepEqual(parseMaterialIndex([{ id: "brushed_steel" }, { id: "wood.oak-01" }]), ["brushed_steel", "wood.oak-01"]);
   assert.deepEqual(parseMaterialIndex([]), []);
@@ -50,8 +69,11 @@ test("material index validates IDs before they become repository file paths", ()
 test("bundled catalog snapshot conforms to the same ingestion schemas", () => {
   const parts = seed.items.filter((item) => item.kind === "part");
   const materials = seed.items.filter((item) => item.kind === "material");
+  const tables = seed.items.filter((item) => item.kind === "table");
   assert.equal(parts.filter((item) => parsePartRecord(item.data, item.itemId) !== null).length, parts.length);
   assert.equal(materials.filter((item) => parseMaterialRecord(item.data, item.itemId) !== null).length, materials.length);
+  assert.equal(tables.filter((item) => parseTableRecord(item.data, item.itemId) !== null).length, tables.length);
+  assert.equal(tables.length, 10);
 });
 
 test("material schema requires a bounded graph of typed nodes", () => {

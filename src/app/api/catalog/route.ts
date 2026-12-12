@@ -5,15 +5,15 @@ import { and, eq } from "drizzle-orm";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/catalog?kind=part|material            — список (без тел)
- * GET /api/catalog?kind=material&id=metal_copper — тело образца (от лучшего поставщика)
+ * GET /api/catalog?kind=part|material|table      — список (без тел)
+ * GET /api/catalog?kind=material|table&id=...    — тело образца (от лучшего поставщика)
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind") ?? "part";
   const id = url.searchParams.get("id");
-  if (kind !== "part" && kind !== "material") {
-    return Response.json({ error: "kind must be part or material" }, { status: 400 });
+  if (kind !== "part" && kind !== "material" && kind !== "table") {
+    return Response.json({ error: "kind must be part, material, or table" }, { status: 400 });
   }
   try {
     await ensureSchema();
