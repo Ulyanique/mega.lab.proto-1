@@ -1,4 +1,5 @@
-const MAX_REMOTE_TEXT_BYTES = 2 * 1024 * 1024;
+export const MAX_REMOTE_TEXT_BYTES = 2 * 1024 * 1024;
+export const MAX_REMOTE_JSON_BYTES = 8 * 1024 * 1024;
 
 /** Read untrusted remote text with a hard byte limit; failures remain incomplete reads. */
 export async function readRemoteText(response: Response, maxBytes = MAX_REMOTE_TEXT_BYTES): Promise<string | null> {

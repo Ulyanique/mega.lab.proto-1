@@ -2,7 +2,7 @@
  * Доступ к GitHub: REST API, raw-файлы и запасной путь через Contents API.
  * Модуль ничего не знает про БД и про то, как используется контент.
  */
-import { readRemoteText } from "./remote-text";
+import { MAX_REMOTE_JSON_BYTES, readRemoteText } from "./remote-text";
 
 export const OWNER = process.env.LAB_GITHUB_OWNER || "Ulyanique";
 export const GH = "https://api.github.com";
@@ -41,7 +41,9 @@ export async function ghJson<T>(url: string): Promise<T | null> {
     const rem = res.headers.get("x-ratelimit-remaining");
     if (rem !== null) rateRemaining = Number(rem);
     if (!res.ok) return null;
-    return (await res.json()) as T;
+    const text = await readRemoteText(res, MAX_REMOTE_JSON_BYTES);
+    if (text === null) return null;
+    return JSON.parse(text) as T;
   } catch {
     return null;
   }

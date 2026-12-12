@@ -9,7 +9,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import Ajv from "ajv";
-import { parseFetchedJson } from "./catalog-seed-utils.mjs";
+import { readFetchedJson } from "./catalog-seed-utils.mjs";
 
 const ajv = new Ajv({ allErrors: true, strict: true });
 const validatePart = ajv.compile(JSON.parse(readFileSync(new URL("../schemas/catalog-part.schema.json", import.meta.url), "utf8")));
@@ -48,11 +48,9 @@ async function tree(repo, ref = "main") {
 }
 
 async function file(repo, path, ref = "main") {
-  const res = await fetch(`https://api.github.com/repos/${OWNER}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
+  return fetch(`https://api.github.com/repos/${OWNER}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
     headers: { ...H, Accept: "application/vnd.github.raw" },
   });
-  if (!res.ok) return null;
-  return res.text();
 }
 
 function normalizePart(repo, path, json) {
@@ -119,7 +117,7 @@ for (const { repo, kind, revision } of SOURCES) {
 
   let taken = 0;
   for (const path of targets) {
-    const json = parseFetchedJson(await file(repo, path, ref), repo, path);
+    const json = await readFetchedJson(await file(repo, path, ref), repo, path);
     const item =
       kind === "part"
         ? normalizePart(repo, path, json)
