@@ -10,6 +10,7 @@ const tables: Record<string, unknown> = {
   washers: { cols: ["d1", "d2", "h"], rows: { M8: [8.4, 16, 1.6] } },
   socket_head: { cols: ["d", "P", "dk", "k", "s"], rows: { M8: [8, 1.25, 13, 8, 6] } },
   dgbb: { cols: ["d", "D", "B"], rows: { "6204": [20, 47, 14] } },
+  dowel_pin: { cols: ["d", "c", "lmin", "lmax"], rows: { "6": [6, 1.2, 12, 60] } },
 };
 
 test("part dimensions map validated standard table rows to the native part generator", () => {
@@ -31,6 +32,9 @@ test("part dimensions map validated standard table rows to the native part gener
   });
   assert.deepEqual(partStandardsFromTable(5, "6204", load), {
     status: "ready", tableId: "dgbb", overrides: { bearing: { n: "6204", d: 20, D: 47, B: 14 } },
+  });
+  assert.deepEqual(partStandardsFromTable(9, "6", load), {
+    status: "ready", tableId: "dowel_pin", overrides: { dowelPin: { d: 6, chamfer: 1.2, minLength: 12, maxLength: 60 } },
   });
 });
 
@@ -55,6 +59,14 @@ test("checked-in standard tables feed real catalog dimensions into native meshes
   const bearingMesh = buildPart({ family: 5, size: 0, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, bearing.overrides);
   assert.ok(bearingMesh.pos.length > 0);
   assert.ok([...bearingMesh.pos].every(Number.isFinite));
+
+  const pin = partStandardsFromTable(9, "6", read);
+  assert.equal(pin.status, "ready");
+  if (pin.status !== "ready") return;
+  assert.deepEqual(pin.overrides.dowelPin, { d: 6, chamfer: 1.2, minLength: 12, maxLength: 60 });
+  const pinMesh = buildPart({ family: 9, size: 3, length: 40, bearing: 0, teeth: 24, module: 3, width: 8 }, pin.overrides);
+  assert.match(String(pinMesh.name), /Ø6×40/);
+  assert.ok([...pinMesh.pos].every(Number.isFinite));
 });
 
 test("table lookup exposes loading, absent, invalid, and unsupported cases without trusting bad values", () => {

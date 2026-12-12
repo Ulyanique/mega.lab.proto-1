@@ -16,6 +16,9 @@ const TABLES: Record<number, { id: string; columns: string[]; map: Record<string
   3: { id: "washers", columns: ["d1", "d2", "h"], map: { d1: "w0", d2: "w1", h: "w2" } },
   4: { id: "socket_head", columns: ["d", "P", "dk", "k", "s"], map: { d: "d", P: "P", dk: "dk", k: "ks", s: "sk" } },
   5: { id: "dgbb", columns: ["d", "D", "B"], map: { d: "bearing.d", D: "bearing.D", B: "bearing.B" } },
+  9: { id: "dowel_pin", columns: ["d", "c", "lmin", "lmax"], map: {
+    d: "dowelPin.d", c: "dowelPin.chamfer", lmin: "dowelPin.minLength", lmax: "dowelPin.maxLength",
+  } },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -57,6 +60,9 @@ export function partStandardsFromTable(family: number, rowKey: string, load: Tab
     if (target.startsWith("bearing.")) {
       overrides.bearing ??= { n: rowKey, d: 0, D: 0, B: 0 };
       overrides.bearing[target.slice("bearing.".length) as "d" | "D" | "B"] = value;
+    } else if (target.startsWith("dowelPin.")) {
+      overrides.dowelPin ??= { d: 0, chamfer: 0, minLength: 0, maxLength: 0 };
+      overrides.dowelPin[target.slice("dowelPin.".length) as "d" | "chamfer" | "minLength" | "maxLength"] = value;
     } else if (target.startsWith("w")) {
       overrides.size ??= {};
       const tuple = [...(overrides.size.w ?? [0, 0, 0])] as [number, number, number];

@@ -321,8 +321,8 @@ export const NODE_DEFS: NodeDef[] = [
     type: "part", label: "ISO деталь", category: "Геометрия", inputs: [], out: "mesh",
     params: [
       sel("family", "Деталь", PART_FAMILIES),
-      sel("size", "Резьба", SIZE_NAMES, 5, (q) => !isFam(5, 6)(q)),
-      int("length", "Длина, мм", 40, 5, 200, isFam(0, 1, 4, 7)),
+      sel("size", "Размер", SIZE_NAMES, 5, (q) => !isFam(5, 6)(q)),
+      int("length", "Длина, мм", 40, 5, 200, isFam(0, 1, 4, 7, 9)),
       sel("bearing", "Серия", BEARINGS.map((b) => `${b.n} · ${b.d}×${b.D}×${b.B}`), 4, isFam(5)),
       int("teeth", "Зубья z", 24, 8, 80, isFam(6)),
       sel("module", "Модуль m", GEAR_MODULES.map(String), 5, isFam(6)),
@@ -330,7 +330,12 @@ export const NODE_DEFS: NodeDef[] = [
     ],
     run: ({ p }) => {
       const family = Math.round(Number(p.family));
-      const rowKey = family === 5 ? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(Number(p.bearing))))].n : SIZE_NAMES[Math.max(0, Math.min(SIZE_NAMES.length - 1, Math.round(Number(p.size))))];
+      const sizeIndex = Math.max(0, Math.min(SIZES.length - 1, Math.round(Number(p.size))));
+      const rowKey = family === 5
+        ? BEARINGS[Math.max(0, Math.min(BEARINGS.length - 1, Math.round(Number(p.bearing))))].n
+        : family === 9
+          ? String(SIZES[sizeIndex].d)
+          : SIZE_NAMES[sizeIndex];
       const standard = partStandardsFromTable(family, rowKey, (id) => getBody("table", id, "parts.lab.proto-4"));
       if (standard.status === "pending") throw new Error("загрузка таблицы стандартных размеров…");
       if (standard.status === "invalid") throw new Error(`таблица «${standard.tableId}» не прошла проверку`);

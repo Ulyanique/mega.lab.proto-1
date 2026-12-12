@@ -217,6 +217,7 @@ interface Sz {
 export interface PartStandardOverrides {
   size?: Partial<Sz>;
   bearing?: { n: string; d: number; D: number; B: number };
+  dowelPin?: { d: number; chamfer: number; minLength: number; maxLength: number };
 }
 export const SIZES: Sz[] = [
   { n: "M3", d: 3, P: 0.5, s: 5.5, k: 2, m: 2.4, dk: 5.5, ks: 3, sk: 2.5, w: [3.2, 7, 0.5] },
@@ -258,6 +259,7 @@ export const PART_FAMILIES = [
   "ISO 53 · цилиндрическое зубчатое колесо",
   "Пружина сжатия",
   "O-ring",
+  "Штифт цилиндрический ISO 2338",
 ];
 
 /** Соответствие id из каталога репозиториев нативному генератору. */
@@ -273,6 +275,7 @@ export function nativeFamilyFor(id: string): { family: number; exact: boolean } 
   if (/iso15|dgbb|brg_6000|bearing_dgbb/.test(s) && !bearingSubpart) return { family: 5, exact: true };
   if (/gear|iso53|iso54/.test(s)) return { family: 6, exact: true };
   if (/spring/.test(s)) return { family: 7, exact: true };
+  if (/dowel_pin|iso2338|din7/.test(s)) return { family: 9, exact: true };
   if (/oring|o_ring/.test(s)) return { family: 8, exact: true };
   return null;
 }
@@ -309,6 +312,10 @@ export function buildPart(p: PartParams, standards: PartStandardOverrides = {}):
       return spurGear(GEAR_MODULES[Math.max(0, Math.min(GEAR_MODULES.length - 1, Math.round(p.module)))], Math.round(p.teeth), p.width);
     case 7:
       return spring(sz.d * 1.5, Math.max(0.5, sz.d * 0.12), 8, p.length);
+    case 9: {
+      const pin = standards.dowelPin ?? { d: sz.d, chamfer: Math.min(0.5, sz.d * 0.08), minLength: sz.d, maxLength: 200 };
+      return dowelPin(pin.d, p.length, pin.chamfer, pin.minLength, pin.maxLength);
+    }
     default:
       return oring(sz.d * 2, Math.max(1.5, sz.d * 0.2));
   }
@@ -363,6 +370,15 @@ function socketScrew(sz: Sz, l: number): MeshData {
   const b = Math.min(len, 2 * sz.d + 12);
   shank(mb, sz.d / 2, sz.P, len, b);
   return mb.finish(`ISO 4762 ${sz.n}×${Math.round(len)}`);
+}
+
+function dowelPin(d: number, requestedLength: number, chamfer: number, minLength: number, maxLength: number): MeshData {
+  const length = Math.max(minLength, Math.min(maxLength, requestedLength));
+  const radius = d / 2;
+  const c = Math.max(0, Math.min(chamfer, radius * 0.4, length * 0.1));
+  const mb = new MB();
+  lathe(mb, [[0, 0], [radius - c, 0], [radius, c], [radius, length - c], [radius - c, length], [0, length]], 48);
+  return mb.finish(`ISO 2338 Ø${d}×${Math.round(length)}`);
 }
 
 function sphereAt(mb: MB, c: [number, number, number], r: number) {
